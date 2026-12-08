@@ -433,13 +433,31 @@ jobs:
           SVERKA_ARCHIVE_PASSWORD: ${{ secrets.SVERKA_ARCHIVE_PASSWORD }}
         run: |
           $marker = $env:SectionAppStartupMarker
-          if ([string]::IsNullOrWhiteSpace($marker) -or -not $marker.StartsWith('\\') -or $marker.StartsWith('\\?\') -or $marker.StartsWith('\\.\')) {
-            throw 'Configure SVERKA_STARTUP_MARKER with a normal UNC file path in Actions secrets'
+          if ([string]::IsNullOrWhiteSpace($marker)) {
+            throw 'SVERKA_STARTUP_MARKER is empty or unavailable'
+          }
+          # Accept ordinary copy/paste formatting, without guessing a server or share.
+          $marker = $marker.Trim()
+          if (($marker.StartsWith('"') -and $marker.EndsWith('"')) -or
+              ($marker.StartsWith("'") -and $marker.EndsWith("'"))) {
+            if ($marker.Length -lt 2) { throw 'Marker contains only a quote' }
+            $marker = $marker.Substring(1, $marker.Length - 2).Trim()
+          }
+          $marker = $marker.Replace('/', '\')
+          if ($marker -match '^[a-zA-Z]:') {
+            throw 'Startup marker uses a drive letter; enter a full UNC file path instead'
+          }
+          if ($marker.StartsWith('\\?\') -or $marker.StartsWith('\\.\')) {
+            throw 'Device path is not supported; use a normal UNC file path'
+          }
+          if (-not $marker.StartsWith('\\')) {
+            throw 'Startup marker must start with two backslashes followed by server and share'
           }
           $parts = $marker.Substring(2).Split([char]'\')
-          if ($parts.Count -lt 3 -or @($parts | Where-Object { $_ -eq '' -or $_ -eq '.' -or $_ -eq '..' }).Count -ne 0) {
-            throw 'Invalid UNC marker'
+          if ($parts.Count -lt 3 -or @($parts | Where-Object { $_ -eq '' -or $_ -eq '.' -or $_ -eq '..' -or $_ -match '[<>:"|?*\x00-\x1f]' }).Count -ne 0) {
+            throw 'Startup marker must identify a file within a UNC share; empty or invalid components are not allowed'
           }
+          $env:SectionAppStartupMarker = $marker
           if ($env:SVERKA_ARCHIVE_PASSWORD -cnotmatch '^[A-Za-z0-9]{32,128}$') {
             throw 'Configure SVERKA_ARCHIVE_PASSWORD with 32-128 random alphanumeric characters'
           }
