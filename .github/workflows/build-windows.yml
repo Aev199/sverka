@@ -8,7 +8,7 @@ on:
 
 jobs:
   build-and-smoke:
-    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[windows]')
+    if: (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/fix/global-performance-review') || (github.event_name == 'push' && contains(github.event.head_commit.message, '[windows]'))
     permissions:
       contents: write
     runs-on: windows-latest
@@ -388,4 +388,100 @@ jobs:
             results/arbat70_verification/*.csv
             results/arbat70_verification/*.json
           if-no-files-found: ignore
+          retention-days: 7
+
+  restricted-windows:
+    # A manual run of the existing workflow on the review branch builds the restricted package.
+    if: github.ref == 'refs/heads/fix/global-performance-review' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && contains(github.event.head_commit.message, '[restricted]')))
+    permissions:
+      contents: read
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install .NET SDK on runner
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.301'
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Checkout pinned OpenCS source
+        shell: pwsh
+        run: |
+          $pin = (Get-Content config/opencs.lock.json -Raw | ConvertFrom-Json).commit
+          if ($pin -notmatch '^[a-f0-9]{40}$') { throw 'Invalid upstream pin' }
+          git clone https://github.com/rumata-ap/OpenCS.git vendor/OpenCS
+          if ($LASTEXITCODE -ne 0) { throw 'Clone failed' }
+          git -C vendor/OpenCS checkout --detach $pin
+          if ($LASTEXITCODE -ne 0 -or (git -C vendor/OpenCS rev-parse HEAD).Trim() -ne $pin) { throw 'Wrong upstream commit' }
+          python tools/apply_opencs_patches.py
+          if ($LASTEXITCODE -ne 0) { throw 'Pinned CScore patch failed' }
+      - name: Startup guard tests
+        shell: pwsh
+        run: |
+          dotnet test tests/SectionApp.Tests/SectionApp.Tests.csproj -c Release --filter 'FullyQualifiedName~StartupMarkerTests'
+          if ($LASTEXITCODE -ne 0) { throw 'Startup guard tests failed' }
+      - name: Build and encrypt restricted package
+        shell: pwsh
+        env:
+          SectionAppStartupMarker: ${{ secrets.SVERKA_STARTUP_MARKER }}
+          SVERKA_ARCHIVE_PASSWORD: ${{ secrets.SVERKA_ARCHIVE_PASSWORD }}
+        run: |
+          $marker = $env:SectionAppStartupMarker
+          if ([string]::IsNullOrWhiteSpace($marker) -or -not $marker.StartsWith('\\') -or $marker.StartsWith('\\?\') -or $marker.StartsWith('\\.\')) {
+            throw 'Configure SVERKA_STARTUP_MARKER with a normal UNC file path in Actions secrets'
+          }
+          $parts = $marker.Substring(2).Split([char]'\')
+          if ($parts.Count -lt 3 -or @($parts | Where-Object { $_ -eq '' -or $_ -eq '.' -or $_ -eq '..' }).Count -ne 0) {
+            throw 'Invalid UNC marker'
+          }
+          if ($env:SVERKA_ARCHIVE_PASSWORD -cnotmatch '^[A-Za-z0-9]{32,128}$') {
+            throw 'Configure SVERKA_ARCHIVE_PASSWORD with 32-128 random alphanumeric characters'
+          }
+          $seven = Join-Path $env:ProgramFiles '7-Zip\7z.exe'
+          if (-not (Test-Path -LiteralPath $seven -PathType Leaf)) { throw '7-Zip is unavailable on runner' }
+          $stage = Join-Path $env:RUNNER_TEMP ('sverka-' + [Guid]::NewGuid().ToString('N'))
+          $archive = Join-Path $env:RUNNER_TEMP 'Sverka-restricted.7z'
+          if (Test-Path -LiteralPath $archive) { Remove-Item -LiteralPath $archive -Force }
+          $ok = $false
+          try {
+            # No build logs, binlogs or unencrypted outputs are published. The runner cannot see the corporate share.
+            dotnet publish src/SectionApp/SectionApp.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -o $stage *> $null
+            if ($LASTEXITCODE -ne 0) { throw 'Restricted publish failed (sensitive diagnostics suppressed)' }
+            $exe = Join-Path $stage 'SectionApp.exe'
+            if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Published executable missing' }
+            # Confirm the secret was actually embedded in generated assembly metadata without printing it.
+            $expected = $marker.Replace('\', '\\').Replace('"', '\"')
+            $metadata = Get-ChildItem src/SectionApp/obj/Release -Recurse -Filter SectionApp.AssemblyInfo.cs |
+              Where-Object { $_.DirectoryName -match '[\\/]win-x64$' }
+            if (-not @($metadata | Where-Object { (Get-Content -LiteralPath $_.FullName -Raw).Contains('"StartupMarker", "' + $expected + '"') }).Count) {
+              throw 'Startup marker was not found in generated assembly metadata'
+            }
+            Rename-Item -LiteralPath $exe -NewName Sverka.exe
+            Push-Location $stage
+            try {
+              & $seven a -t7z -mhe=on -mx=0 "-p$env:SVERKA_ARCHIVE_PASSWORD" $archive Sverka.exe *> $null
+              if ($LASTEXITCODE -ne 0) { throw 'Encryption failed' }
+              & $seven t "-p$env:SVERKA_ARCHIVE_PASSWORD" $archive *> $null
+              if ($LASTEXITCODE -ne 0) { throw 'Encrypted archive verification failed' }
+              $ok = $true
+            }
+            finally { Pop-Location }
+          }
+          finally {
+            if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
+            if (-not $ok -and (Test-Path -LiteralPath $archive)) { Remove-Item -LiteralPath $archive -Force }
+          }
+      - name: Upload encrypted package only
+        uses: actions/upload-artifact@v4
+        with:
+          name: Sverka-restricted
+          path: ${{ runner.temp }}/Sverka-restricted.7z
+          if-no-files-found: error
+          compression-level: 0
           retention-days: 7
