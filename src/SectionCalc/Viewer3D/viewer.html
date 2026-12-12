@@ -5,29 +5,55 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Сваи 3D</title>
 <style>
-  :root { --text: #263640; --muted: #7a8a94; --line: #dfe5e8; --accent: #2f6ed8; --bad: #d32f2f; --ok: #2e9e5b; }
+  :root { --text: #263640; --muted: #526675; --line: #dfe5e8; --accent: #245db8; --bad: #bd2727; }
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; font: 13px/1.4 "Segoe UI", Inter, Arial, sans-serif; color: var(--text); background: #f4f6f7; }
-  #app { display: grid; grid-template-columns: 270px 1fr auto; height: 100%; }
+  #app { display: grid; grid-template-columns: clamp(220px, 21vw, 270px) minmax(0, 1fr) auto; grid-template-rows: 100%; height: 100%; }
   #panel { padding: 14px; overflow: auto; background: #fff; border-right: 1px solid var(--line); }
+  #panel, #detail { overflow-wrap: anywhere; }
   #panel h1 { font-size: 15px; margin: 0 0 2px; }
   #panel h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 16px 0 6px; }
   .muted { color: var(--muted); }
   .choice label { display: block; padding: 3px 0; cursor: pointer; }
   .row { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
-  select, input[type=range] { width: 100%; }
-  .legend span { display: inline-flex; align-items: center; gap: 5px; margin: 0 10px 4px 0; cursor: pointer; }
+  label[for=scale] { flex: none; }
+  input, select, button { font: inherit; color: inherit; accent-color: var(--accent); }
+  select, input[type=range], input[type=search] { width: 100%; min-width: 0; margin: 3px 0; }
+  button, select, input[type=search] { background: #fff; border: 1px solid #84939d; border-radius: 5px; padding: 5px 7px; }
+  button, summary { cursor: pointer; color: var(--accent); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .legend button { display: inline-flex; align-items: center; gap: 5px; margin: 2px 5px 3px 0; }
+  .legend button[aria-pressed=true], button:hover { background: #e9f1ff; border-color: var(--accent); }
   .legend i { width: 11px; height: 11px; border-radius: 50%; display: inline-block; }
-  .hint { color: var(--muted); font-size: 11.5px; margin-top: 16px; }
+  .hint { color: var(--muted); font-size: 12px; margin-top: 10px; }
   #view { position: relative; overflow: hidden; }
+  #view canvas { display: block; }
+  #fit { position: absolute; left: 10px; top: 10px; }
   #tip { position: fixed; pointer-events: none; background: #fff; border: 1px solid var(--line); border-radius: 4px;
-         padding: 5px 8px; font-size: 12px; box-shadow: 0 2px 8px rgba(0,0,0,.08); display: none; white-space: pre; }
-  #detail { width: 450px; background: #fff; border-left: 1px solid var(--line); padding: 12px 14px; overflow: auto; display: none; }
+         padding: 5px 8px; font-size: 12px; box-shadow: 0 2px 8px rgba(0,0,0,.08); display: none;
+         white-space: pre-line; width: max-content; max-width: calc(100% - 12px); overflow-wrap: anywhere; }
+  #detail { width: clamp(340px, 30vw, 450px); background: #fff; border-left: 1px solid var(--line); padding: 12px 14px; overflow: auto; }
   #detail h2 { margin: 0 0 2px; font-size: 15px; }
-  #detail button { float: right; border: 0; background: none; font-size: 18px; cursor: pointer; color: var(--muted); }
+  #close { float: right; font-size: 18px; line-height: 1; }
+  #station { margin-top: 10px; }
+  #values { white-space: pre-line; font-variant-numeric: tabular-nums; }
+  #chart:not([hidden]) { display: block; width: min(100%, 420px); height: auto; margin: 6px auto; }
+  #zones { overflow-x: auto; }
   #zones table { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 8px; }
-  #zones td, #zones th { border-bottom: 1px solid var(--line); padding: 3px 4px; text-align: left; }
+  #zones td, #zones th { border-bottom: 1px solid var(--line); padding: 4px 2px; text-align: left; overflow-wrap: normal; }
   .bad { color: var(--bad); }
+  @media (max-width: 1020px) {
+    #app { grid-template-columns: 220px minmax(0, 1fr); }
+    #app.has-detail { grid-template-rows: 54% 46%; }
+    #panel { grid-row: 1 / -1; }
+    #detail { width: auto; border: 0; border-top: 1px solid var(--line); }
+  }
+  @media (max-width: 600px) {
+    #app, #app.has-detail { grid-template-columns: minmax(0, 1fr); grid-template-rows: 44% auto auto; overflow: auto; }
+    #view { grid-row: 1; }
+    #detail { grid-row: 2; overflow: visible; }
+    #panel { grid-row: 3; overflow: visible; }
+  }
 </style>
 </head>
 <body>
@@ -36,28 +62,45 @@
     <h1 id="title"></h1>
     <div id="section" class="muted"></div>
     <div id="scene-note" class="hint"></div>
+    <div class="hint">В HTML-файле есть данные модели, не только изображение.</div>
     <h2>Эпюра на сваях</h2>
     <div class="choice" id="quantity"></div>
-    <div class="row"><span class="muted">Масштаб</span><input type="range" id="scale" min="0.2" max="4" step="0.1" value="1"></div>
+    <div class="row"><label for="scale" class="muted">Масштаб</label><input type="range" id="scale" min="0.2" max="4" step="0.1" value="1"></div>
     <h2>Показать</h2>
-    <div class="row"><select id="typeFilter"></select></div>
+    <div id="typeControls">
+      <label for="typeFilter">Тип свай</label>
+      <select id="typeFilter"></select>
+      <div class="legend" id="legend"></div>
+    </div>
+    <label for="pileSearch">Поиск по имени сваи</label>
+    <input id="pileSearch" type="search">
+    <label for="pileSelect">Свая</label> <span id="count" class="muted" role="status"></span>
+    <select id="pileSelect" aria-controls="detail"></select>
     <label class="row"><input type="checkbox" id="overlay" checked> <span id="overlayLabel">наложить несущую способность</span></label>
     <label class="row"><input type="checkbox" id="labels" checked> подписи свай</label>
     <label class="row"><input type="checkbox" id="solid"> объём свай (иначе — ось)</label>
-    <div class="legend" id="legend"></div>
-    <div class="hint">Левая кнопка — вращение, правая — сдвиг, колесо — масштаб.<br>Щелчок по свае — её эпюра материалов и зоны.<br>
-      Наведение на эпюру — значения на этой отметке: усилия, требуемое и принятое армирование, несущая способность.<br>
-      Эпюры развёрнуты к наблюдателю. N: сжатие — влево (минус), растяжение — вправо.<br>
-      Несущая способность (эпюра материалов) — зелёная линия по зонам каркаса типа: Mult и Qult при наименее выгодном N зоны,
-      Nult сжатия и растяжения, As принятая; красные точки — усилие больше неё.</div>
+    <details class="hint">
+      <summary>Как управлять сценой</summary>
+      <div class="hint">Левая кнопка — вращение, правая — сдвиг, колесо — масштаб.<br>Щелчок по свае — её эпюра материалов и зоны.<br>
+        С клавиатуры выберите сваю в списке, перейдите к отметке клавишей Tab и меняйте её стрелками. Esc закрывает карточку.<br>
+        Наведение на эпюру — значения на этой отметке: усилия, требуемое и принятое армирование, несущая способность.<br>
+        Эпюры развёрнуты к наблюдателю. N: сжатие — влево (минус), растяжение — вправо.<br>
+        Несущая способность (эпюра материалов) — зелёная линия по зонам каркаса типа: Mult и Qult при наименее выгодном N зоны,
+        Nult сжатия и растяжения, As принятая; красные точки — усилие больше неё.</div>
+    </details>
   </div>
-  <div id="view"></div>
-  <div id="detail">
-    <button id="close" title="Закрыть">×</button>
+  <div id="view"><button id="fit">Вписать модель</button></div>
+  <div id="detail" role="region" aria-labelledby="dname" hidden>
+    <button id="close" aria-label="Закрыть карточку сваи" title="Закрыть (Esc)">×</button>
     <h2 id="dname"></h2>
     <div id="dinfo" class="muted"></div>
-    <canvas id="chart" width="840" height="1000" style="width:420px;height:500px"></canvas>
-    <div id="zones"></div>
+    <div id="station">
+      <label for="level">Отметка</label> <strong id="elevation"></strong>
+      <input type="range" id="level" min="0" step="1">
+      <div id="values" role="status"></div>
+    </div>
+    <canvas id="chart" width="840" height="1000" aria-labelledby="dname dinfo"></canvas>
+    <div id="zones" role="region" aria-label="Зоны каркаса"></div>
   </div>
 </div>
 <div id="tip"></div>
@@ -188,6 +231,7 @@ function dots(group, pts) {
 }
 
 function rebuild() {
+  tip.style.display = 'none';
   const scale = spacing * 0.7 * parseFloat(document.getElementById('scale').value) / maxOf(quantity);
   const q = quantity, overlay = overlayOn() && q.cap;
   document.getElementById('overlayLabel').textContent = q.id === 'as' ? 'наложить As принятую' : 'наложить несущую способность';
@@ -221,7 +265,7 @@ function rebuild() {
   }
   // The diagrams are picked for the values at the pointer.
   piles.forEach((pile, i) => pile.group.children.forEach(c => { if (c.isMesh) c.userData.pile = i; }));
-  if (selected) showDetail(selected);
+  if (selected) drawDetail(selected);
 }
 
 // ---- controls of the page ----
@@ -236,34 +280,94 @@ for (const q of QUANTITIES) {
 document.getElementById('scale').oninput = rebuild;
 document.getElementById('overlay').onchange = rebuild;
 let selected = null;
+const app = document.getElementById('app'), detail = document.getElementById('detail');
+const search = document.getElementById('pileSearch'), picker = document.getElementById('pileSelect');
+const level = document.getElementById('level');
 const filter = document.getElementById('typeFilter');
+document.getElementById('typeControls').hidden = !typed;
 filter.innerHTML = '<option value="">все сваи</option>' + DATA.types.map(t => `<option value="${t.number}">тип Т${t.number} (${t.members.length})</option>`).join('');
 filter.onchange = applyFilter;
+search.oninput = applyFilter;
+picker.onchange = () => {
+  if (picker.value === '') closeDetail();
+  else showDetail(piles[Number(picker.value)]);
+};
 document.getElementById('labels').onchange = applyFilter;
 const solid = () => document.getElementById('solid').checked;
 document.getElementById('solid').onchange = () => { applyFilter(); rebuild(); };
-document.getElementById('legend').innerHTML = DATA.types.map(t => `<span data-t="${t.number}"><i style="background:${t.color}"></i>Т${t.number}</span>`).join('');
-document.querySelectorAll('#legend span').forEach(s => s.onclick = () => { filter.value = s.dataset.t; applyFilter(); });
-function applyFilter() {
-  const t = filter.value, labels = document.getElementById('labels').checked;
+document.getElementById('legend').innerHTML = DATA.types.map(t => `<button data-t="${t.number}"><i style="background:${t.color}"></i>Т${t.number}</button>`).join('');
+const buttons = document.querySelectorAll('#legend button');
+buttons.forEach(b => b.onclick = ev => { filter.value = filter.value === b.dataset.t ? '' : b.dataset.t; applyFilter(ev); });
+function applyFilter(ev) {
+  const t = filter.value, query = search.value.trim().toLowerCase(), labels = document.getElementById('labels').checked;
+  tip.style.display = 'none';
+  buttons.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.t === t)));
+  const options = [new Option('Выберите сваю', '')];
   for (const p of piles) {
-    const show = !t || String(p.data.type) === t;
+    const show = (!t || String(p.data.type) === t) && p.data.name.toLowerCase().includes(query);
     p.shown = show;
     p.group.visible = show; p.label.visible = show && labels;
     p.axis.visible = p.head.visible = show && !solid();
     p.mesh.visible = show;
     p.mesh.material.visible = solid();
+    if (show) options.push(new Option(p.data.name + (p.data.type ? ' · Т' + p.data.type : ''), p.mesh.userData.index));
   }
+  picker.disabled = options.length === 1;
+  document.getElementById('fit').disabled = picker.disabled;
+  if (picker.disabled) options[0].text = 'Свай не найдено';
+  document.getElementById('count').textContent = `(${options.length - 1} из ${piles.length})`;
+  picker.replaceChildren(...options);
+  if (selected && !selected.shown) closeDetail(ev?.currentTarget ?? filter);
+  else if (ev && autoFit) fitScene();
+  if (selected) picker.value = String(selected.mesh.userData.index);
+  restoreMarker();
 }
 
 // ---- camera ----
 const controls = new THREE.OrbitControls(camera, renderer.domElement);
 camera.position.set(extent * 1.4, extent * 0.9, extent * 1.6);
 controls.target.set(0, 0, 0); controls.update();
+let autoFit = true;
+controls.addEventListener('change', () => { autoFit = false; });
 
+// Frame the visible piles, their diagrams (which turn with the camera) and labels, not the ground grid.
+function diagramSpan(p) {
+  let width = p.data.d / 2;
+  for (const c of p.group.children) {
+    if (c === marker) continue;
+    if (!c.geometry.boundingBox) c.geometry.computeBoundingBox();
+    const box = c.geometry.boundingBox;
+    if (!box.isEmpty()) width = Math.max(width, Math.abs(c.position.x + box.max.x), Math.abs(c.position.x + box.min.x));
+  }
+  return width;
+}
+function fitScene() {
+  const box = new THREE.Box3();
+  for (const p of piles) {
+    if (!p.shown) continue;
+    const w = Math.max(diagramSpan(p), p.label.visible ? p.label.scale.x / 2 : 0);
+    const { x, z } = p.group.position;
+    const top = p.label.visible ? p.label.position.y + p.label.scale.y / 2 : p.data.head - zc;
+    box.expandByPoint(new THREE.Vector3(x - w, p.data.tip - zc, z - w));
+    box.expandByPoint(new THREE.Vector3(x + w, top, z + w));
+  }
+  if (box.isEmpty()) return;
+  const sphere = box.getBoundingSphere(new THREE.Sphere());
+  const halfFov = Math.atan(Math.tan(camera.fov * Math.PI / 360) * Math.min(1, camera.aspect));
+  const distance = 1.05 * sphere.radius / Math.sin(halfFov);
+  camera.position.sub(controls.target).setLength(distance).add(sphere.center);
+  controls.target.copy(sphere.center);
+  camera.far = Math.max(5000, distance + 3 * sphere.radius);
+  camera.updateProjectionMatrix();
+  controls.update();
+  autoFit = true;
+}
+document.getElementById('fit').onclick = fitScene;
 function resize() {
-  const w = view.clientWidth, h = view.clientHeight;
+  tip.style.display = 'none';
+  const w = Math.max(1, view.clientWidth), h = Math.max(1, view.clientHeight);
   renderer.setSize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix();
+  if (autoFit) fitScene();
 }
 window.addEventListener('resize', resize);
 
@@ -322,38 +426,72 @@ function hoverDiagram(ev) {
   if (!hit) return null;
   const pile = piles[hit.object.userData.pile];
   const local = pile.group.worldToLocal(hit.point.clone());
-  return { pile, local, v: valuesAt(pile.data, local.y + zc) };
+  return { pile, v: valuesAt(pile.data, local.y + zc) };
 }
 
+// A keyboard station and a point under the mouse use the same interpolation, units and zone lookup.
+function formatValues(v) {
+  const zone = v.zone;
+  let text = `N ${ru(v.nmin)}…${ru(v.nmax)} кН · |M| ${ru(v.m)} кН·м · |Q| ${ru(v.q)} кН`;
+  if (v.as != null) text += `\nAs расч. ${v.as_exceeded ? '≥ ' : ''}${ru(v.as, 1)} см²` + (v.asw != null ? ` · Asw/sw ${ru(v.asw, 2)} см²/м` : '');
+  if (v.asp != null) text += `\nAs принятая ${ru(v.asp, 1)} см²`;
+  if (v.as_exceeded) text += '\nТребуемая As превышает предел подбора';
+  if (zone) text += `\nКаркас: ${zone.bars} (${ru(zone.as, 1)} см²)` + (zone.spiral ? `, спираль Ø${zone.spiral}` : '') + (zone.k != null ? ` · K ${ru(zone.k, 2)}` : '');
+  if (v.mult != null) text += `\nMult ${ru(v.mult)} кН·м` + (v.qult != null ? ` · Qult ${ru(v.qult)} кН` : '') + ` · Nult −${ru(v.nultc)} / +${ru(v.nultt)} кН`;
+  return text;
+}
+
+function markLevel(pile, z) {
+  if (marker.parent !== pile.group) pile.group.add(marker);
+  const span = Math.max(1, diagramSpan(pile)), pos = marker.geometry.getAttribute('position');
+  pos.setXYZ(0, -span, z - zc, 0.004);
+  pos.setXYZ(1, span, z - zc, 0.004);
+  pos.needsUpdate = true;
+  marker.geometry.computeBoundingSphere();
+  marker.visible = true;
+}
+
+let levels = [];
+function restoreMarker() {
+  if (selected && levels.length) markLevel(selected, levels[level.valueAsNumber]);
+  else marker.visible = false;
+}
+function updateLevel() {
+  if (!selected || !levels.length) return;
+  tip.style.display = 'none';
+  const z = levels[level.valueAsNumber], label = ru(z, 2) + ' м';
+  level.setAttribute('aria-valuetext', label);
+  document.getElementById('elevation').textContent = label;
+  document.getElementById('values').textContent = formatValues(valuesAt(selected.data, z));
+  restoreMarker();
+}
+level.oninput = updateLevel;
+
+function positionTip(ev) {
+  tip.style.display = 'block';
+  tip.style.left = Math.max(6, Math.min(ev.clientX + 14, innerWidth - tip.offsetWidth - 6)) + 'px';
+  tip.style.top = Math.max(6, Math.min(ev.clientY + 14, innerHeight - tip.offsetHeight - 6)) + 'px';
+}
+renderer.domElement.addEventListener('pointerleave', () => {
+  tip.style.display = 'none';
+  restoreMarker();
+});
 renderer.domElement.addEventListener('mousemove', ev => {
   const h = hoverDiagram(ev);
   if (h) {
-    // The pointer on a diagram: the values at its level.
     const { pile, v } = h, d = pile.data;
-    const zone = v.zone;
-    let text = `${d.name}${d.type ? ' · Т' + d.type : ''} · отм. ${ru(v.z, 2)}\n`
-      + `N ${ru(v.nmin)}…${ru(v.nmax)} кН · |M| ${ru(v.m)} кН·м · |Q| ${ru(v.q)} кН`;
-    if (v.as != null) text += `\nAs расч. ${v.as_exceeded ? '≥ ' : ''}${ru(v.as, 1)} см²` + (v.asw != null ? ` · Asw/sw ${ru(v.asw, 2)} см²/м` : '');
-    if (v.asp != null) text += `\nAs принятая ${ru(v.asp, 1)} см²`;
-    if (v.as_exceeded) text += '\nТребуемая As превышает предел подбора';
-    if (zone) text += `\nКаркас: ${zone.bars} (${ru(zone.as, 1)} см²)` + (zone.spiral ? `, спираль Ø${zone.spiral}` : '') + (zone.k != null ? ` · K ${ru(zone.k, 2)}` : '');
-    if (v.mult != null) text += `\nMult ${ru(v.mult)} кН·м` + (v.qult != null ? ` · Qult ${ru(v.qult)} кН` : '') + ` · Nult −${ru(v.nultc)} / +${ru(v.nultt)} кН`;
-    tip.textContent = text;
-    tip.style.display = 'block'; tip.style.left = ev.clientX + 14 + 'px'; tip.style.top = ev.clientY + 14 + 'px';
-    // A tick across the diagram at the level.
-    if (marker.parent !== pile.group) pile.group.add(marker);
-    const span = Math.max(1, ...pile.group.children.filter(c => c.isMesh).map(c => { c.geometry.computeBoundingBox(); return Math.max(Math.abs(c.geometry.boundingBox.max.x), Math.abs(c.geometry.boundingBox.min.x)); }));
-    marker.geometry.setFromPoints([new THREE.Vector3(-span, h.local.y, 0.004), new THREE.Vector3(span, h.local.y, 0.004)]);
-    marker.visible = true;
+    tip.textContent = `${d.name}${d.type ? ' · Т' + d.type : ''} · отм. ${ru(v.z, 2)} м\n` + formatValues(v);
+    positionTip(ev);
+    markLevel(pile, v.z);
     return;
   }
-  marker.visible = false;
+  restoreMarker();
   const p = pick(ev);
   if (!p) { tip.style.display = 'none'; return; }
   const s = p.data.stations;
   tip.textContent = `${p.data.name}${p.data.type ? ' · Т' + p.data.type : ''}\n|M| до ${ru(Math.max(...s.map(x => x.m)))} кН·м, |Q| до ${ru(Math.max(...s.map(x => x.q)))} кН\n`
     + `N ${ru(Math.min(...s.map(x => x.nmin)))}…${ru(Math.max(...s.map(x => x.nmax)))} кН · отм. ${ru(p.data.head, 2)}…${ru(p.data.tip, 2)}`;
-  tip.style.display = 'block'; tip.style.left = ev.clientX + 14 + 'px'; tip.style.top = ev.clientY + 14 + 'px';
+  positionTip(ev);
 });
 let down = null;
 renderer.domElement.addEventListener('pointerdown', ev => down = [ev.clientX, ev.clientY]);
@@ -361,13 +499,50 @@ renderer.domElement.addEventListener('pointerup', ev => {
   if (!down || Math.hypot(ev.clientX - down[0], ev.clientY - down[1]) > 4) return;
   const p = pick(ev); if (p) showDetail(p);
 });
-document.getElementById('close').onclick = () => { selected = null; document.getElementById('detail').style.display = 'none'; resize(); };
+function closeDetail(focusTarget = picker) {
+  selected = null;
+  levels = [];
+  marker.visible = false;
+  tip.style.display = 'none';
+  picker.value = '';
+  for (const id of ['dname', 'dinfo', 'values', 'elevation', 'zones']) document.getElementById(id).textContent = '';
+  detail.hidden = true;
+  app.classList.remove('has-detail');
+  resize();
+  focusTarget.focus();
+}
+document.getElementById('close').onclick = () => closeDetail();
+document.addEventListener('keydown', ev => {
+  if (ev.key === 'Escape' && selected) {
+    ev.preventDefault();
+    closeDetail();
+  }
+});
 
 // ---- the selected pile: the diagram and the material diagram of the current quantity ----
 function showDetail(p) {
+  if (!p?.shown) return;
   selected = p;
-  const d = p.data, panel = document.getElementById('detail'), q = quantity;
-  if (panel.style.display !== 'block') { panel.style.display = 'block'; resize(); }
+  picker.value = String(p.mesh.userData.index);
+  tip.style.display = 'none';
+  levels = [...new Set(p.data.stations.map(s => s.z))].sort((a, b) => a - b);
+  document.getElementById('station').hidden = !levels.length;
+  level.max = Math.max(0, levels.length - 1);
+  level.value = level.max;
+  level.disabled = levels.length < 2;
+  if (detail.hidden) {
+    detail.hidden = false;
+    app.classList.add('has-detail');
+    resize();
+  }
+  detail.scrollTop = 0;
+  if (matchMedia('(max-width: 600px)').matches) app.scrollTop = 0;
+  updateLevel();
+  drawDetail(p);
+}
+function drawDetail(p) {
+  const d = p.data, q = quantity;
+  restoreMarker();
   document.getElementById('dname').textContent = d.name + (d.type ? ` · тип Т${d.type}` : '');
   const st = diagramStations(d, q);
   const overlay = overlayOn() && q.cap && st.some(s => q.cap(s) != null);
@@ -377,16 +552,21 @@ function showDetail(p) {
       + (over.length ? `. <span class="bad">Превышение в ${over.length} точках</span>` : '. Превышений нет')
     : (typed ? '' : ' (типизация не выполнена — несущей способности нет)'));
   const c = document.getElementById('chart'), g = c.getContext('2d'), W = c.width, H = c.height;
-  g.clearRect(0, 0, W, H); g.font = '22px Segoe UI, Arial'; g.lineJoin = 'round';
-  if (st.length < 2) return;
-  const left = 90, right = W - 30, top = 30, bottom = H - 50;
+  g.clearRect(0, 0, W, H); g.font = '30px Segoe UI, Arial'; g.lineJoin = 'round';
+  c.hidden = st.length < 2;
+  if (c.hidden) {
+    document.getElementById('zones').textContent = 'Недостаточно данных для эпюры.';
+    return;
+  }
+  const left = Math.max(...[d.head, d.tip].map(z => g.measureText(ru(z, 1)).width)) + 20;
+  const right = W - 30, top = 30, bottom = H - 50;
   let vMax = 1;
   for (const s of st) { vMax = Math.max(vMax, absMax(q.get(s))); if (overlay) vMax = Math.max(vMax, absMax(q.cap(s))); }
   vMax *= 1.1;
   const x0 = q.two ? (left + right) / 2 : left;
   const X = v => q.two ? x0 + v / vMax * (right - left) / 2 : left + v / vMax * (right - left);
   const Y = z => top + (d.head - z) / Math.max(d.head - d.tip, 1e-6) * (bottom - top);
-  g.strokeStyle = '#dfe5e8'; g.fillStyle = '#7a8a94'; g.lineWidth = 1;
+  g.strokeStyle = '#dfe5e8'; g.fillStyle = '#526675'; g.lineWidth = 1;
   const step = niceStep((d.head - d.tip) / 8);
   for (let z = Math.ceil(d.tip / step) * step; z <= d.head + 1e-9; z += step) {
     g.beginPath(); g.moveTo(left, Y(z)); g.lineTo(right, Y(z)); g.stroke();
@@ -432,12 +612,12 @@ function showDetail(p) {
       g.fillText(`${z.bars}  ${q.capLabel(z)}`, right - 6, (Y(zoneTop(z)) + Y(zoneBottom(z))) / 2 + 7);
     });
   }
-  g.fillStyle = '#7a8a94';
+  g.fillStyle = '#526675';
   if (q.two) { g.textAlign = 'left'; g.fillText('−' + ru(vMax / 1.1), left, bottom + 32); }
   else { g.textAlign = 'left'; g.fillText('0', left, bottom + 32); }
   g.textAlign = 'right'; g.fillText(ru(vMax / 1.1) + ' ' + q.unit, right, bottom + 32);
   document.getElementById('zones').innerHTML = type ? '<table><tr><th>Отметки, м</th><th>Стержни</th><th>Спираль</th><th>Mult</th><th>Qult</th><th>Nult сж./раст.</th><th>K</th></tr>'
-    + type.zones.filter(z => zoneTop(z) > d.tip).map(z => `<tr><td>${ru(zoneTop(z), 2)}…${ru(zoneBottom(z), 2)}</td><td>${z.bars}</td><td>${z.spiral ? 'Ø' + z.spiral : '—'}</td>`
+    + type.zones.filter(z => zoneTop(z) > d.tip).map(z => `<tr><td>${ru(zoneTop(z), 2)}…<wbr>${ru(zoneBottom(z), 2)}</td><td>${z.bars}</td><td>${z.spiral ? 'Ø' + z.spiral : '—'}</td>`
       + `<td>${z.mult != null ? ru(z.mult) : '—'}</td><td>${z.qult != null ? ru(z.qult) : '—'}</td>`
       + `<td>${z.nultc != null ? ru(z.nultc) + ' / ' + ru(z.nultt) : '—'}</td>`
       + `<td class="${z.k > 1 ? 'bad' : ''}" title="${z.governing ?? ''}">${z.k != null ? ru(z.k, 2) : '—'}</td></tr>`).join('') + '</table>'
@@ -453,7 +633,7 @@ function animate() {
   controls.update();
   renderer.render(scene, camera);
 }
-resize(); rebuild(); applyFilter(); animate();
+rebuild(); applyFilter(); resize(); animate();
 window.viewerReady = true;
 </script>
 </body>

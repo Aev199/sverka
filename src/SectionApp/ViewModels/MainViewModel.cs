@@ -44,6 +44,7 @@ public partial class MainViewModel : ObservableObject, INotifyDataErrorInfo
     readonly SemaphoreSlim engine = new(1, 1);
     readonly DispatcherTimer debounce = new() { Interval = TimeSpan.FromMilliseconds(450) };
     int runId;
+    long inputRevision;
     CheckResult? lastResult;
     SelectionResult? lastSelection;
     bool loading;
@@ -446,7 +447,12 @@ public partial class MainViewModel : ObservableObject, INotifyDataErrorInfo
     internal void InputsChanged()
     {
         if (loading) return;
+        ++inputRevision;
         if (HasResult) ResultIsStale = true;
+        if (HasSelection)
+        {
+            lastSelection = null; HasSelection = false; SelectionRows.Clear(); SelectionSummary = "";
+        }
         OnPropertyChanged(nameof(SeismicUsed)); OnPropertyChanged(nameof(SpecialUsed));
         if (SeismicUsed || SpecialUsed) ShowSeismic = true;
         OnPropertyChanged(nameof(CoefficientsText));
@@ -716,7 +722,13 @@ public partial class MainViewModel : ObservableObject, INotifyDataErrorInfo
     [RelayCommand] void SetPile() => Kind = SectionKind.Pile;
     [RelayCommand] void SetWall() => Kind = SectionKind.Wall;
 
-    [RelayCommand] void SetArrangement(string index) => ArrangementIndex = int.Parse(index, CultureInfo.InvariantCulture);
+    [RelayCommand] void SetArrangement(string index)
+    {
+        if (index == "0") { ArrangementIndex = 0; return; }
+        if (index != "1" || IsManual) return;
+        if (Bars.Count > 0) { ArrangementIndex = 1; return; }
+        ContourToTable();
+    }
 
     // ---- forces grid ----
 
@@ -779,42 +791,83 @@ public partial class MainViewModel : ObservableObject, INotifyDataErrorInfo
         PasteText(text ?? "");
     }
 
-    /// <summary>
-    /// Rows copied from Excel (tab, semicolon separated): [name] N Mx My Q [γf] [kдл]. Lines without
-    /// numbers (headers) are skipped; missing γf / kдл are taken from the selected row.
-    /// </summary>
+    // Keep physical row/column numbers, including blank cells in Excel.
+    static IEnumerable<(int Row, string[] Cells)> ClipboardRows(string? text, bool allowSpace = false)
+    {
+        return (text ?? "").Split('\n').Select((line, i) => (i + 1, line.TrimEnd('\r')))
+            .Where(x => !string.IsNullOrWhiteSpace(x.Item2))
+            .Select(x => (x.Item1, (x.Item2.Contains('\t') ? x.Item2.Split('\t')
+                : x.Item2.Contains(';') ? x.Item2.Split(';')
+                : allowSpace ? x.Item2.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries) : [x.Item2])
+                .Select(c => c.Trim()).ToArray()));
+    }
+
+    static string Header(string cell) => cell.Split(',', 2)[0].ToLowerInvariant()
+        .Replace('х', 'x').Replace('у', 'y').Replace('м', 'm').Replace('н', 'n');
+
+    int RejectClipboard(int row, int column, string reason)
+    {
+        StatusText = $"Вставка отменена: строка {row}, столбец {column}. {reason}";
+        return 0;
+    }
+
+    /// <summary>The entire range is validated before updating the actual combinations.</summary>
     internal int PasteText(string text)
     {
         var t = Template();
-        int added = 0, skipped = 0;
-        foreach (var line in text.Split('\n').Select(l => l.TrimEnd('\r')).Where(l => l.Trim().Length > 0))
+        var staged = new List<LoadRow>();
+        var names = Loads.Select(l => l.Name.Trim()).ToHashSet(StringComparer.Ordinal);
+        bool? namedHeader = null;
+        foreach (var (line, cells) in ClipboardRows(text))
         {
-            var cells = line.Split(line.Contains('\t') ? '\t' : ';').Select(c => c.Trim()).ToList();
-            string? name = null;
-            if (cells.Count > 0 && !TryNumber(cells[0], out _)) { name = cells[0]; cells.RemoveAt(0); }
-            var values = new List<double>();
-            foreach (var cell in cells)
+            var headers = cells.Select(Header).ToArray();
+            if (staged.Count == 0 && namedHeader is null)
             {
-                if (cell.Length == 0) { values.Add(double.NaN); continue; }
-                if (!TryNumber(cell, out var v)) break;
-                values.Add(v);
+                int offset = Array.IndexOf(headers, "n");
+                if (offset is 0 or 1 && headers.Skip(offset).Take(4).SequenceEqual(new[] { "n", "mx", "my", "q" }))
+                {
+                    namedHeader = offset == 1;
+                    continue;
+                }
             }
-            if (values.Count == 0 || values.All(double.IsNaN)) { skipped++; continue; }
-            double V(int i, double fallback) => i < values.Count && !double.IsNaN(values[i]) ? values[i] : fallback;
-            var row = new LoadRow
+            int first;
+            if (namedHeader is bool named) first = named ? 1 : 0;
+            else if (cells.Length == 7 || (cells.Length > 0 && cells[0].Length > 0 && !TryNumber(cells[0], out _))) first = 1;
+            else if (cells.Length == 4) first = 0;
+            else return RejectClipboard(line, 1, "Для неоднозначного диапазона добавьте заголовки «№ N Mx My Q» или «N Mx My Q».");
+            if (cells.Length < first + 4 || cells.Length > first + 6)
+                return RejectClipboard(line, Math.Min(cells.Length + 1, first + 7), "Нужны N, Mx, My, Q; γf и kдл необязательны.");
+
+            double[] values = [0, 0, 0, 0, t.LoadFactor, t.SustainedShare];
+            for (int i = first; i < cells.Length; i++)
             {
-                Name = string.IsNullOrWhiteSpace(name) ? NextName() : name!,
-                N = V(0, 0), Mx = V(1, 0), My = V(2, 0), Q = V(3, 0), LoadFactor = V(4, t.LoadFactor), SustainedShare = V(5, t.SustainedShare),
+                int k = i - first;
+                if (k >= 4 && cells[i].Length == 0) continue;
+                if (!TryNumber(cells[i], out var number))
+                    return RejectClipboard(line, i + 1, "Введите число, в том числе 0 для нулевого усилия.");
+                if ((k == 4 && number <= 0) || (k == 5 && (number < 0 || number > 1)))
+                    return RejectClipboard(line, i + 1, k == 4 ? "γf должен быть больше 0." : "kдл должен быть от 0 до 1.");
+                values[k] = number;
+            }
+            string name = first == 0 ? "" : cells[0];
+            if (string.IsNullOrWhiteSpace(name))
+            {
+                int n = Loads.Count + staged.Count + 1;
+                while (names.Contains(n.ToString(CultureInfo.InvariantCulture))) n++;
+                name = n.ToString(CultureInfo.InvariantCulture);
+            }
+            if (!names.Add(name)) return RejectClipboard(line, 1, $"Сочетание «{name}» уже существует.");
+            staged.Add(new LoadRow
+            {
+                Name = name, N = values[0], Mx = values[1], My = values[2], Q = values[3],
+                LoadFactor = values[4], SustainedShare = values[5],
                 ShortTerm = t.ShortTerm, Seismic = t.Seismic, Special = t.Special,
-            };
-            if (Loads.Any(l => l.Name.Trim() == row.Name.Trim())) row.Name = NextName();
-            Loads.Add(LoadRowViewModel.From(row, this));
-            added++;
+            });
         }
-        StatusText = added > 0 ? $"Вставлено сочетаний: {added}" + (skipped > 0 ? $", пропущено строк: {skipped}" : "")
-            : "В буфере обмена нет строк с усилиями";
-        if (added > 0) { SelectedLoad = Loads[^1]; InputsChanged(); }
-        return added;
+        foreach (var row in staged) Loads.Add(LoadRowViewModel.From(row, this));
+        if (staged.Count > 0) { SelectedLoad = Loads[^1]; InputsChanged(); }
+        StatusText = staged.Count == 0 ? "В буфере обмена нет строк с усилиями" : $"Вставлено сочетаний: {staged.Count}";
+        return staged.Count;
     }
 
     // ---- vertex and bar tables (arbitrary section) ----
@@ -841,8 +894,9 @@ public partial class MainViewModel : ObservableObject, INotifyDataErrorInfo
     [RelayCommand]
     async Task PasteVertices()
     {
-        var rows = Pairs(ClipboardText is null ? null : await ClipboardText(), 2);
-        if (rows.Count < 3) { StatusText = "В буфере нет вершин: нужны строки «x y», не менее трёх"; return; }
+        var rows = ReadGeometry(ClipboardText is null ? null : await ClipboardText(), bars: false);
+        if (rows is null) return;
+        if (rows.Count < 3) { StatusText = "Вставка отменена: нужны не менее трёх пар x y."; return; }
         Vertices.Clear();
         foreach (var r in rows) Vertices.Add(new VertexRowViewModel(this, S(r[0]), S(r[1])));
         StatusText = $"Вставлено вершин: {rows.Count}";
@@ -871,8 +925,9 @@ public partial class MainViewModel : ObservableObject, INotifyDataErrorInfo
     [RelayCommand]
     async Task PasteBars()
     {
-        var rows = Pairs(ClipboardText is null ? null : await ClipboardText(), 2);
-        if (rows.Count == 0) { StatusText = "В буфере нет стержней: нужны строки «x y [Ø]»"; return; }
+        var rows = ReadGeometry(ClipboardText is null ? null : await ClipboardText(), bars: true);
+        if (rows is null) return;
+        if (rows.Count == 0) { StatusText = "Вставка отменена: в буфере нет строк «x y [Ø]»."; return; }
         PasteBarRows(rows);
     }
 
@@ -885,23 +940,50 @@ public partial class MainViewModel : ObservableObject, INotifyDataErrorInfo
         InputsChanged();
     }
 
-    /// <summary>The contour arrangement as an editable table: one click to move or add single bars.</summary>
+    /// <summary>Seed the manual table once, never overwrite prior edits on a mode change.</summary>
     [RelayCommand]
     void ContourToTable()
     {
-        if (TryBuild(out _, quiet: true) is not { } p) return;
-        loading = true;
-        Bars.Clear();
-        foreach (var b in p.Custom.ContourBars()) Bars.Add(new BarRowViewModel(this, S(b.X), S(b.Y), S(b.DiameterMm)));
-        loading = false;
+        if (Bars.Count > 0) { ArrangementIndex = 1; return; }
+        if (TryBuild(out var errors, quiet: true) is not { } p) { ShowErrors(errors); return; }
+        var bars = p.Custom.ContourBars();
+        foreach (var b in bars) Bars.Add(new BarRowViewModel(this, S(b.X), S(b.Y), S(b.DiameterMm)));
+        if (Bars.Count == 0) { StatusText = "Нет стержней, которые можно перенести из контура."; return; }
         ArrangementIndex = 1;
+        StatusText = $"Перенесено стержней: {Bars.Count}";
     }
 
-    /// <summary>Lines of at least <paramref name="min"/> numbers (Excel, CAD lists, "x y" or "x;y"); other lines are skipped.</summary>
-    static List<double[]> Pairs(string? text, int min) =>
-        (text ?? "").Split('\n').Select(l => l.Trim().Split(['\t', ';', ' '], StringSplitOptions.RemoveEmptyEntries))
-            .Select(cells => cells.Select(c => TryNumber(c, out var v) ? v : double.NaN).TakeWhile(double.IsFinite).ToArray())
-            .Where(v => v.Length >= min).ToList();
+    List<double[]>? ReadGeometry(string? text, bool bars)
+    {
+        var staged = new List<double[]>();
+        bool first = true;
+        foreach (var (line, cells) in ClipboardRows(text, allowSpace: true))
+        {
+            if (first && cells.Length >= 2 && Header(cells[0]) == "x" && Header(cells[1]) == "y")
+            {
+                first = false;
+                continue;
+            }
+            first = false;
+            if (cells.Length < 2 || cells.Length > (bars ? 3 : 2))
+            {
+                RejectClipboard(line, cells.Length < 2 ? cells.Length + 1 : bars ? 4 : 3, bars ? "Нужны x, y и необязательный Ø." : "Нужна пара x, y.");
+                return null;
+            }
+            var values = new double[bars ? 3 : 2];
+            for (int i = 0; i < values.Length; i++)
+            {
+                string raw = i < cells.Length ? cells[i] : BarDiameter;
+                if (!TryNumber(raw, out values[i]) || (i == 2 && values[i] <= 0))
+                {
+                    RejectClipboard(line, i + 1, i == 2 ? "Укажите положительный диаметр Ø." : "Укажите числовую координату.");
+                    return null;
+                }
+            }
+            staged.Add(values);
+        }
+        return staged;
+    }
 
     // ---- calculation ----
 
@@ -921,6 +1003,16 @@ public partial class MainViewModel : ObservableObject, INotifyDataErrorInfo
         await RunCheck(p);
     }
 
+    [RelayCommand]
+    async Task CheckVisible()
+    {
+        if (ProfileMode)
+        {
+            if (Profile.CalculateCommand.CanExecute(null)) await Profile.CalculateCommand.ExecuteAsync(null);
+        }
+        else if (!IsBusy) await Check();
+    }
+
     Task RunCheck(SectionProject p) => Run("Расчёт…", token => Engine.Check(p, token), Show);
 
     bool CanRun() => !IsBusy;
@@ -932,8 +1024,10 @@ public partial class MainViewModel : ObservableObject, INotifyDataErrorInfo
         // The adopted bars are replaced by the candidates; Selection.Run validates everything else.
         var p = TryBuild(out var errors, quiet: true);
         if (p is null) { ShowErrors(errors); return; }
+        var revision = inputRevision;
         var progress = new Progress<(int Done, int Total, string Label)>(x =>
         {
+            if (revision != inputRevision || !selecting || !IsBusy) return;
             Progress = x.Total == 0 ? 0 : 100.0 * x.Done / x.Total;
             StatusText = x.Label.Length > 0 ? $"Подбор: {x.Label} ({x.Done + 1}/{x.Total})" : "Подбор завершён";
         });
@@ -954,6 +1048,7 @@ public partial class MainViewModel : ObservableObject, INotifyDataErrorInfo
         var cts = new CancellationTokenSource();
         cancel = cts;
         int id = ++runId;
+        long revision = inputRevision;
         IsBusy = true; ShowProgress = true; Progress = 0; StatusText = message;
         try
         {
@@ -964,10 +1059,14 @@ public partial class MainViewModel : ObservableObject, INotifyDataErrorInfo
                 try { return work(token); }
                 finally { engine.Release(); }
             }, token);
-            if (id == runId) done(result);
+            if (id == runId && !token.IsCancellationRequested)
+            {
+                if (revision == inputRevision) done(result);
+                else StatusText = "Ввод изменился. Повторите расчёт для текущих данных.";
+            }
         }
         catch (OperationCanceledException) { if (id == runId) StatusText = "Остановлено"; }
-        catch (Exception ex) { if (id == runId) { StatusText = "Ошибка расчёта"; ShowErrors([ex.Message]); } }
+        catch (Exception ex) { if (id == runId && revision == inputRevision) { ShowErrors([ex.Message]); StatusText = "Ошибка расчёта"; } }
         finally
         {
             if (id == runId) { IsBusy = false; ShowProgress = false; cancel = null; }
@@ -1005,14 +1104,22 @@ public partial class MainViewModel : ObservableObject, INotifyDataErrorInfo
         HasSelection = true; SelectedTab = TabSelection;
         SelectionSummary = s.Best is SelectionOutcome best
             ? $"Минимальное армирование: {best.Candidate.Description}, As = {best.Candidate.SteelAreaMm2.ToString("0", Ru)} мм²."
-            : "В заданном диапазоне подходящих вариантов нет.";
+            : s.Outcomes.Any(o => o.Verdict is Verdict.Incomplete or Verdict.Review)
+                ? "Нет подтверждённого варианта: часть проверок не завершена или требует оценки."
+                : "В заданном диапазоне подходящих вариантов нет.";
         if (s.GeometricallyRejected > 0) SelectionSummary += $" Не помещаются: {s.GeometricallyRejected}.";
         StatusText = "Подбор завершён";
     }
 
     internal async Task Apply(SelectionOutcome outcome)
     {
+        if (outcome.Verdict != Verdict.Passed) { StatusText = "Нельзя принять вариант, который не прошёл проверки."; return; }
         var keepSelection = lastSelection;
+        if (keepSelection is null || !keepSelection.Outcomes.Contains(outcome) || HasInputErrors)
+        {
+            StatusText = "Исходные данные изменились. Повторите подбор.";
+            return;
+        }
         debounce.Stop();
         Load(outcome.Candidate.Project);
         debounce.Stop();
@@ -1076,48 +1183,68 @@ public partial class MainViewModel : ObservableObject, INotifyDataErrorInfo
         var p = TryBuild(out var errors, quiet: true);
         if (p is null) { ShowErrors(errors); return; }
         if (Storage?.Invoke() is not { } storage) return;
+        var revision = inputRevision;
         var file = await storage.SaveFilePickerAsync(new FilePickerSaveOptions
         {
             Title = "Сохранить проект", SuggestedFileName = Safe(p.Title) + ".section.json", DefaultExtension = "json", FileTypeChoices = [ProjectType],
             SuggestedStartLocation = await StartFolder(storage),
         });
         if (file is null) return;
-        await using var stream = await file.OpenWriteAsync();
-        await using var writer = new StreamWriter(stream);
-        await writer.WriteAsync(ProjectStore.Serialize(p));
-        if (file.TryGetLocalPath() is { } path) { session?.Remember(path); RefreshRecent(); }
-        StatusText = $"Сохранён {file.Name}";
+        if (revision != inputRevision) { StatusText = "Ввод изменился. Повторите сохранение."; return; }
+        try
+        {
+            await using (var stream = await file.OpenWriteAsync())
+            {
+                if (revision != inputRevision) { StatusText = "Ввод изменился. Повторите сохранение."; return; }
+                if (stream.CanSeek) stream.SetLength(0);
+                await using var writer = new StreamWriter(stream);
+                await writer.WriteAsync(ProjectStore.Serialize(p));
+            }
+            if (file.TryGetLocalPath() is { } path) { session?.Remember(path); RefreshRecent(); }
+            StatusText = revision == inputRevision ? $"Сохранён {file.Name}" : $"Сохранена предыдущая редакция: {file.Name}. Ввод изменился.";
+        }
+        catch (Exception ex) { StatusText = $"Проект не сохранён: {ex.Message}"; }
     }
 
     [RelayCommand(CanExecute = nameof(CanRun))]
     async Task ExportReport()
     {
+        if (TryBuild(out var errors, quiet: true) is null) { ShowErrors(errors); return; }
         if (lastResult is null || ResultIsStale) await Check();
-        if (lastResult is null || ResultIsStale) return;
+        if (lastResult is not { } result || ResultIsStale || HasInputErrors) return;
+        var revision = inputRevision;
+        var selection = SelectionMatches(result) ? lastSelection : null;
+        bool Current() => revision == inputRevision && ReferenceEquals(lastResult, result) && !ResultIsStale;
         if (Storage?.Invoke() is not { } storage) return;
         var file = await storage.SaveFilePickerAsync(new FilePickerSaveOptions
         {
-            Title = "Сохранить отчёт", SuggestedFileName = "Отчёт — " + Safe(lastResult.Project.Title) + ".docx", DefaultExtension = "docx", FileTypeChoices = [WordType],
+            Title = "Сохранить отчёт", SuggestedFileName = "Отчёт — " + Safe(result.Project.Title) + ".docx", DefaultExtension = "docx", FileTypeChoices = [WordType],
             SuggestedStartLocation = await StartFolder(storage),
         });
         if (file is null) return;
+        if (!Current()) { StatusText = "Отчёт не сохранён: изменились исходные данные или расчёт."; return; }
+
+        string temp = Path.Combine(Path.GetTempPath(), $"section-{Guid.NewGuid():N}.docx");
         try
         {
-            string temp = Path.Combine(Path.GetTempPath(), $"section-{Guid.NewGuid():N}.docx");
-            ReportWriter.Write(temp, lastResult, SelectionMatches(lastResult) ? lastSelection : null);
+            ReportWriter.Write(temp, result, selection);
             await using (var target = await file.OpenWriteAsync())
-            await using (var source = File.OpenRead(temp))
+            {
+                if (!Current()) { StatusText = "Отчёт не сохранён: изменились исходные данные или расчёт."; return; }
+                if (target.CanSeek) target.SetLength(0);
+                await using var source = File.OpenRead(temp);
                 await source.CopyToAsync(target);
-            File.Delete(temp);
-            StatusText = $"Отчёт сохранён: {file.Name}";
-            // The report opens in Word at once.
-            if (file.TryGetLocalPath() is { } path)
+            }
+            StatusText = Current() ? $"Отчёт сохранён: {file.Name}" : $"Сохранён отчёт предыдущей редакции: {file.Name}.";
+            if (Current() && file.TryGetLocalPath() is { } path)
             {
                 session?.RememberFolder(path);
-                OpenFile?.Invoke(path);
+                try { OpenFile?.Invoke(path); }
+                catch (Exception ex) { StatusText = $"Отчёт сохранён, но Word не открылся: {ex.Message}"; }
             }
         }
-        catch (Exception ex) { ShowErrors([$"Не удалось сохранить отчёт: {ex.Message}"]); }
+        catch (Exception ex) { StatusText = $"Не удалось сохранить отчёт: {ex.Message}"; }
+        finally { try { File.Delete(temp); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
     }
 
     /// <summary>The selection table belongs in the report only when the checked section is one of its candidates.</summary>

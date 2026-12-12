@@ -87,7 +87,11 @@ public static class Selection
             try
             {
                 var r = Engine.Check(c.Project, cancel);
-                outcomes.Add(new SelectionOutcome(c, r.Verdict, r.Governing, null));
+                // For incomplete candidates show the blocking check, not a successful K from a different one.
+                var governing = r.Verdict == Verdict.Incomplete
+                    ? r.Missing.FirstOrDefault(x => x.CheckId == "shear_inclined") ?? r.Missing.FirstOrDefault()
+                    : r.Governing;
+                outcomes.Add(new SelectionOutcome(c, r.Verdict, governing, null));
                 if (r.Verdict == Verdict.Passed) passed++;
             }
             catch (OperationCanceledException) { throw; }

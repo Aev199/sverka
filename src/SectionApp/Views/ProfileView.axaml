@@ -30,7 +30,7 @@
         <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
           <TextBlock Text="✓ усилия сверены" FontSize="11" Foreground="{StaticResource GbSuccess}" VerticalAlignment="Center" IsVisible="{Binding Confirmed}"
                      ToolTip.Tip="Единицы, масштаб и знак M подтверждены; при смене единиц или знака программа спросит снова" />
-          <Button Classes="primary" Content="Рассчитать" Command="{Binding CalculateCommand}" HotKey="F5" ToolTip.Tip="F5" />
+          <Button Classes="primary" Content="{Binding CalculateText}" Command="{Binding CalculateCommand}" ToolTip.Tip="F5" />
           <Button Classes="apply" Content="{Binding ExportText}" Command="{Binding ExportRevitCommand}" />
         </StackPanel>
       </Grid>
@@ -140,7 +140,7 @@
             </c:Group>
             <c:Group Header="3 · ЗАДАЧА">
               <StackPanel>
-                <ComboBox ItemsSource="{Binding ScenarioOptions}" SelectedIndex="{Binding ScenarioIndex}" HorizontalAlignment="Stretch" Margin="0,0,0,6" IsVisible="{Binding !Is3D}"
+                <ComboBox ItemsSource="{Binding ScenarioOptions}" SelectedIndex="{Binding ScenarioIndex}" HorizontalAlignment="Stretch" Margin="0,0,0,6" AutomationProperties.Name="Сценарий геометрии"
                           ToolTip.Tip="Сценарий задаёт тип сечения (СВГ или БНС) и пересчёт усилий PLAXIS на элемент" />
                 <TextBlock Classes="sub" IsVisible="{Binding IsWall}" Text="Ширина захватки и расчётные условия задаются в режиме «Сечение»." />
                 <c:Field Header="Шаг свай, м" IsVisible="{Binding ShowPileSpacing}" ToolTip.Tip="Усилия Plate / Embedded beam row — на 1 п.м; на сваю = × шаг">
@@ -150,7 +150,7 @@
                           ToolTip.Tip="Эпюры свай группы откладываются от оголовков: при разных отметках голов армирование едино по длине сваи" />
                 <c:Field Header="Расчёт" ValueWidth="190"
                          ToolTip.Tip="Подбор — требуемая As по длине (для Revit). Проверка — сечение из режима «БНС · СВГ» по всей длине. Типизация (3D) — каждая свая отдельно, затем объединение в заданное число типов.">
-                  <ComboBox ItemsSource="{Binding ModeOptions}" SelectedIndex="{Binding ModeIndex}" />
+                  <ComboBox ItemsSource="{Binding ModeOptions}" SelectedIndex="{Binding ModeIndex}" IsEnabled="{Binding !CageEditsPending}" />
                 </c:Field>
                 <c:Field Header="Число типов" IsVisible="{Binding IsTyping}"
                          ToolTip.Tip="В тип попадают сваи любой длины и с любой отметкой оголовка: требуемая As сводится по глубине от оголовка. Точнее — по усилиям выбранных стадий: огибающие сочетают экстремумы разных стадий (растяжение с Mmax), в запас.">
@@ -244,8 +244,9 @@
               <TextBlock Classes="panelTitle" Text="Число типов" />
               <StackPanel Orientation="Horizontal" Spacing="6">
                 <TextBox Text="{Binding TypeCount}" Width="64" HorizontalContentAlignment="Right" />
-                <Button Classes="primary" Content="Собрать" Command="{Binding RegroupCommand}" ToolTip.Tip="Автоматическое объединение; закреплённые типы сохраняются" />
+                <Button Classes="primary" Content="{Binding RegroupText}" Command="{Binding RegroupCommand}" ToolTip.Tip="Автоматическое объединение; закреплённые типы сохраняются" />
               </StackPanel>
+              <TextBlock Classes="sub" Text="{Binding TypeCountStatus}" />
               <Button Classes="tool" Content="{Binding SuggestedText}" Command="{Binding UseSuggestedCommand}" IsVisible="{Binding HasSuggestion}" Padding="0" HorizontalAlignment="Left"
                       Foreground="{StaticResource GbAccent}" ToolTip.Tip="Собрать с рекомендуемым числом типов" />
             </StackPanel>
@@ -315,14 +316,15 @@
             </TabItem>
             <TabItem Header="Армирование типа" IsVisible="{Binding IsCheck}">
               <DockPanel>
-                <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="10" Margin="0,4">
-                  <TextBlock Text="{Binding PendingText}" IsVisible="{Binding CageEditsPending}" Foreground="DarkOrange" VerticalAlignment="Center" />
-                  <TextBlock Text="Глубины от оголовка, м; диаметры и шаг, мм" VerticalAlignment="Center" />
-                  <Button Content="Разделить зону" Command="{Binding SplitCageZoneCommand}" />
-                  <Button Content="Применить и проверить" Command="{Binding ApplyCageCommand}" />
-                  <Button Content="Отменить изменения" Command="{Binding DiscardCageCommand}" IsVisible="{Binding CageEditsPending}" />
-                </StackPanel>
-                <DataGrid ItemsSource="{Binding CageZones}" SelectedItem="{Binding SelectedCageZone}" IsReadOnly="False" CanUserSortColumns="False" GridLinesVisibility="Horizontal">
+                <WrapPanel DockPanel.Dock="Top" Margin="0,4">
+                  <TextBlock Text="{Binding SelectedType.Number}" FontWeight="SemiBold" Margin="0,0,10,0" VerticalAlignment="Center" />
+                  <TextBlock Text="Глубины от оголовка, м; диаметры и шаг, мм" Margin="0,0,10,0" VerticalAlignment="Center" />
+                  <Button Content="Разделить зону" Command="{Binding SplitCageZoneCommand}" Margin="0,0,6,0" />
+                  <Button Content="Применить и проверить" Command="{Binding ApplyCageCommand}" Margin="0,0,6,0" />
+                  <Button Content="Отменить изменения" Command="{Binding DiscardCageCommand}" IsVisible="{Binding CageEditsPending}" Margin="0,0,6,0" />
+                  <TextBlock Text="{Binding PendingText}" IsVisible="{Binding CageEditsPending}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                </WrapPanel>
+                <DataGrid ItemsSource="{Binding CageZones}" SelectedItem="{Binding SelectedCageZone}" IsEnabled="{Binding !IsBusy}" IsReadOnly="False" CanUserSortColumns="False" GridLinesVisibility="Horizontal">
                   <DataGrid.Columns>
                     <DataGridTextColumn x:DataType="vm:CageZoneRow" Header="От" Binding="{Binding From}" Width="*" />
                     <DataGridTextColumn x:DataType="vm:CageZoneRow" Header="До" Binding="{Binding To}" Width="*" />
@@ -335,7 +337,7 @@
               </DockPanel>
             </TabItem>
             <TabItem Header="Сваи">
-              <DataGrid ItemsSource="{Binding PileRows}" SelectedItem="{Binding SelectedPileRow}" Classes="loads" IsReadOnly="True" CanUserSortColumns="True" GridLinesVisibility="Horizontal">
+              <DataGrid x:Name="PileGrid" ItemsSource="{Binding PileRows}" SelectionMode="Extended" Classes="loads" IsReadOnly="True" CanUserSortColumns="True" GridLinesVisibility="Horizontal">
                 <DataGrid.Columns>
                   <DataGridTextColumn x:DataType="vm:PileRowViewModel" Header="Свая" Binding="{Binding Name}" Width="*" />
                   <DataGridTextColumn x:DataType="vm:PileRowViewModel" Header="Тип" Binding="{Binding Type}" Width="70" />

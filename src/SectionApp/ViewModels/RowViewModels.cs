@@ -138,7 +138,7 @@ public sealed class CheckRowViewModel
 
     public static CheckRowViewModel From(CheckRow row, CheckResult result)
     {
-        string tone = row.IsFailure ? "bad" : row.IsReview ? "warn"
+        string tone = row.IsFailure ? "bad" : (row.IsReview || row.IsIncomplete) ? "warn"
             : row.Status is "passed" or "preliminary_below_limit" or "stable" ? "ok" : "muted";
         return new CheckRowViewModel
         {
@@ -160,7 +160,7 @@ public partial class SelectionRowViewModel(SelectionOutcome outcome, bool isBest
     public bool IsBest => isBest;
     public string Result => outcome.Error is not null ? "ошибка" : isBest ? "минимальный" : outcome.Verdict switch
     {
-        Verdict.Passed => "проходит", Verdict.Failed => "не проходит", Verdict.Review => "на границе", _ => "неполный",
+        Verdict.Passed => "проходит", Verdict.Failed => "не проходит", Verdict.Review => "нужна оценка", _ => "неполный",
     };
     public string Tone => outcome.Verdict switch { Verdict.Passed => "ok", Verdict.Failed => "bad", _ => "warn" };
     public bool CanApply => outcome.Verdict == Verdict.Passed;

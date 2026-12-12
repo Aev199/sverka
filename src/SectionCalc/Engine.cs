@@ -11,7 +11,25 @@ public sealed record CheckRow(string CheckId, string Title, string CaseId, strin
     double? Utilization, string Reason, string Method, JsonElement? Details)
 {
     public bool IsFailure => Status is "failed" or "unstable" or "preliminary_exceeds_limit";
-    public bool IsReview => Status is "engineering_review" or "indeterminate";
+    public bool IsReview => Status == "engineering_review";
+    // A requested check needs a result, not just a row. A known failure stands even without a finite K.
+    public bool IsIncomplete => !IsFailure && Status switch
+    {
+        "passed" or "preliminary_below_limit" or "engineering_review" =>
+            Utilization is not double k || !double.IsFinite(k) || k < 0,
+        "stable" or "accounted_in_loads" => CheckId is not ("member_stability" or "sls_member_stability")
+            || Utilization is double ratio && !double.IsFinite(ratio),
+        "calculated" => CheckId != "crack_formation" || Details is not { ValueKind: JsonValueKind.Object } d
+            || !d.TryGetProperty("cracked", out var cr) || cr.ValueKind is not (JsonValueKind.True or JsonValueKind.False),
+        _ => true,
+    };
+    internal bool Counts => CheckId switch
+    {
+        "anchorage" or "detailing" => false, // Deferred, not part of this calculation.
+        "crack_formation" or "member_stability" or "sls_member_stability" => IsFailure || IsIncomplete || IsReview,
+        _ => true,
+    };
+    internal int Priority => IsFailure ? 3 : IsIncomplete ? 2 : IsReview ? 1 : 0;
 }
 
 /// <summary>One engine load case (a source combination with one sign of the accidental eccentricity).</summary>
@@ -25,20 +43,19 @@ public sealed record CheckResult(SectionProject Project, BarLayout Layout, IRead
     double? EaXMm, double? EaYMm, Verdict Verdict, CheckRow? Governing, IReadOnlyList<string> Notes,
     IReadOnlyDictionary<string, CaseInfo> Cases, IReadOnlyList<ServiceInfo> Service)
 {
-    /// <summary>Largest utilisation per check type, for the summary list.</summary>
-    public IEnumerable<CheckRow> Summary => Rows.Where(r => !Engine.InfoOnly.Contains(r.CheckId) && !r.Reason.EndsWith("not_requested"))
-        .GroupBy(r => r.CheckId).Select(g => g.OrderByDescending(r => r.IsFailure).ThenByDescending(r => r.IsReview)
+    /// <summary>Known failure, missing result, review, then largest utilisation per check type.</summary>
+    public IEnumerable<CheckRow> Summary => Rows.Where(r => r.Counts)
+        .GroupBy(r => r.CheckId).Select(g => g.OrderByDescending(r => r.Priority)
             .ThenByDescending(r => r.Utilization ?? -1).First());
+    public IEnumerable<CheckRow> Missing => Rows.Where(r => r.Counts && r.IsIncomplete);
 }
 
 /// <summary>Runs the pinned CScore through the in-process runner. All resistances come from CScore.</summary>
 public static class Engine
 {
     public const string EngineCommit = "96891bee405ca42899211b076c5bf4e1e5b5a0c8";
-    internal static readonly HashSet<string> InfoOnly = ["anchorage", "detailing", "crack_formation", "member_stability", "sls_member_stability"];
     static readonly HashSet<string> ShearChecks = ["shear_strip", "shear_inclined", "inclined_moment"];
     static readonly HashSet<string> SlsChecks = ["crack_formation", "crack_width_long", "crack_width_short", "sls_member_stability"];
-    static readonly HashSet<string> GlobalChecks = ["anchorage", "detailing"];
 
     public static readonly IReadOnlyDictionary<string, string> Titles = new Dictionary<string, string>
     {
@@ -65,7 +82,7 @@ public static class Engine
         ["calculated"] = "рассчитано", ["not_evaluated"] = "не выполнялась", ["not_applicable"] = "неприменимо",
         ["indeterminate"] = "не определено", ["accounted_in_loads"] = "учтено в усилиях",
         ["preliminary_below_limit"] = "выполнено", ["preliminary_exceeds_limit"] = "не выполнено",
-        ["engineering_review"] = "на пределе",
+        ["engineering_review"] = "нужна инженерная оценка",
     };
 
     public static CheckResult Check(SectionProject project, CancellationToken cancel = default)
@@ -109,7 +126,7 @@ public static class Engine
                     probes.TryGetValue(a.Id, out var e) ? e : null)));
             }
             first = false;
-            var groupRows = all.Where(r => !SlsChecks.Contains(r.CheckId) && !GlobalChecks.Contains(r.CheckId)).ToList();
+            var groupRows = all.Where(r => !SlsChecks.Contains(r.CheckId)).ToList();
             var shearMaterials = materials;
             if (kind.Seismic && c.ShearCheck)
             {
@@ -133,14 +150,14 @@ public static class Engine
 
         if (sls.Count > 0)
         {
-            bool ulsOk = !rows.Any(r => r.IsFailure || r.Status == "indeterminate");
-            if (ulsOk)
+            string? skip = rows.Any(r => r.IsFailure) ? "skipped_uls_fail"
+                : rows.Any(r => r.Status == "indeterminate") ? "skipped_uls_indeterminate" : null;
+            if (skip is null)
                 rows.AddRange(slsRows);
             else
                 foreach (var a in sls)
                     foreach (var id in new[] { "crack_width_long", "crack_width_short" })
-                        rows.Add(new CheckRow(id, Titles[id], a.Id, a.Id, "not_evaluated", null,
-                            "skipped_uls_fail", "", null));
+                        rows.Add(new CheckRow(id, Titles[id], a.Id, a.Id, "not_evaluated", null, skip, "", null));
         }
         rows.Add(new CheckRow("anchorage", Titles["anchorage"], "", "", "not_evaluated", null, "anchorage_stage_deferred", "", null));
         rows.Add(new CheckRow("detailing", Titles["detailing"], "", "", "not_evaluated", null, "reinforcement_detailing_stage_deferred", "", null));
@@ -150,11 +167,12 @@ public static class Engine
         rows.InsertRange(0, Slenderness(project));
 
         var layout = RequestBuilder.Layout(project);
-        var scored = rows.Where(r => !InfoOnly.Contains(r.CheckId)).ToList();
-        var governing = scored.Where(r => r.Utilization is not null).OrderByDescending(r => r.Utilization).FirstOrDefault();
+        var scored = rows.Where(r => r.Counts).ToList();
+        var governing = scored.Where(r => !r.IsIncomplete && r.Utilization is not null).MaxBy(r => r.Utilization);
         var verdict = scored.Any(r => r.IsFailure) ? Verdict.Failed
+            : scored.Any(r => r.IsIncomplete) ? Verdict.Incomplete
             : scored.Any(r => r.IsReview) ? Verdict.Review
-            : scored.Any(r => r.Status == "passed" || r.Status.StartsWith("preliminary")) ? Verdict.Passed : Verdict.Incomplete;
+            : scored.Count > 0 ? Verdict.Passed : Verdict.Incomplete;
         return new CheckResult(project, layout, rows, eax, eay, verdict, governing, Notes(project, rows), cases, service);
     }
 
@@ -170,8 +188,40 @@ public static class Engine
             JsonElement? details = node["details"] is JsonNode dn ? JsonSerializer.Deserialize<JsonElement>(dn.ToJsonString()) : null;
             return new CheckRow(id, Titles.GetValueOrDefault(id, id), caseId, caseId, (string)node["status"]!, u,
                 (string?)node["reason"] ?? "", (string?)node["engine_method"] ?? "", details);
-        }).Where(r => p.Conditions.ShearCheck || !ShearChecks.Contains(r.CheckId)).ToList();
-        return (rows, raw);
+        });
+        return (RequestedRows(p.Conditions, uls, sls, rows), raw);
+    }
+
+    // Match each actual request (including each sign of ea), not the runner's placeholders.
+    // In particular, an early exit in the shear solver marks even an unrequested inclined M as skipped.
+    internal static List<CheckRow> RequestedRows(Conditions c, List<UlsLoad> uls, List<SlsAction> sls, IEnumerable<CheckRow> rows)
+    {
+        var reported = rows.ToDictionary(r => (r.CheckId, r.CaseId));
+        var result = new List<CheckRow>();
+        void Require(string id, string load) => result.Add(reported.TryGetValue((id, load), out var row) ? row
+            : new CheckRow(id, Titles[id], load, load, "indeterminate", null, "missing_check_result", "", null));
+        foreach (var l in uls)
+        {
+            Require("normal_strength", l.Id);
+            if (c.SecondOrder != SecondOrderMode.SectionOnly)
+            {
+                Require("member_stability", l.Id);
+                Require("normal_member_strength", l.Id);
+            }
+            if (!c.ShearCheck) continue;
+            Require("shear_strip", l.Id);
+            Require("shear_inclined", l.Id);
+            if (c.InclinedMoment) Require("inclined_moment", l.Id);
+        }
+        foreach (var s in sls)
+        {
+            if (c.SecondOrder != SecondOrderMode.SectionOnly) Require("sls_member_stability", s.Id);
+            Require("crack_formation", s.Id);
+            if (c.CrackCategory == CrackCategory.NoCracks) continue;
+            Require("crack_width_long", s.Id);
+            Require("crack_width_short", s.Id);
+        }
+        return result;
     }
 
     /// <summary>Normative actions of the combinations that take part in the crack checks.</summary>
@@ -212,7 +262,7 @@ public static class Engine
             bool cracked = f.Details is { } dd && dd.TryGetProperty("cracked", out var cr) && cr.ValueKind == JsonValueKind.True;
             double? k = action is not null && mcrc is > 0 ? Math.Sqrt(action.Mx * action.Mx + action.My * action.My) / mcrc : null;
             result.Add(f with { CheckId = "no_cracks", Title = Titles["no_cracks"], Utilization = k,
-                Status = f.Status != "calculated" ? f.Status : cracked ? "failed" : "passed" });
+                Status = f.Status != "calculated" ? f.Status : f.IsIncomplete ? "indeterminate" : cracked ? "failed" : "passed" });
         }
         foreach (var skipped in rows.Where(r => r.CheckId == "crack_width_long" && r.Status == "not_evaluated"))
             result.Add(skipped with { CheckId = "no_cracks", Title = Titles["no_cracks"] });
@@ -279,6 +329,7 @@ public static class Engine
             notes.Add("При определении η значения kдл вне диапазона 0…1 приняты равными ближайшей границе.");
         if (!c.ShearCheck) notes.Add("Расчёт на действие поперечной силы не выполнялся.");
         if (rows.Any(r => r.Reason == "skipped_uls_fail")) notes.Add("Трещиностойкость не проверялась: не обеспечена прочность.");
+        if (rows.Any(r => r.Reason == "skipped_uls_indeterminate")) notes.Add("Трещиностойкость не проверялась: результат расчёта прочности не определён.");
         if (p.Loads.Any(l => l.Seismic))
         {
             notes.Add($"Сейсмические сочетания — по СП 14.13330: m_tr = {F(p.Seismic.NormalSectionFactor)} для нормальных и {F(p.Seismic.InclinedSectionFactor)} для наклонных сечений (табл. 5.4). Ограничение ξR (п. 6.7.2) при расчёте по деформационной модели не применяется.");

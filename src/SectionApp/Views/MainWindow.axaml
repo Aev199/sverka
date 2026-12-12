@@ -7,10 +7,10 @@
         x:DataType="vm:MainViewModel"
         Title="Sverka — CScore"
         Icon="avares://SectionApp/Assets/app.ico"
-        Width="1440" Height="900" MinWidth="1180" MinHeight="720"
+        Width="1440" Height="900" MinWidth="1000" MinHeight="595"
         WindowStartupLocation="CenterScreen">
   <Window.KeyBindings>
-    <KeyBinding Gesture="F5" Command="{Binding CheckCommand}" />
+    <KeyBinding Gesture="F5" Command="{Binding CheckVisibleCommand}" />
   </Window.KeyBindings>
   <DockPanel>
     <!-- Title bar: two modes — any section, geotechnical (pile and wall, PLAXIS diagrams) -->
@@ -24,7 +24,7 @@
           <Button Classes="nav" Classes.active="{Binding IsSectionMode}" Content="Сечение" Command="{Binding ShowSectionCommand}" />
           <Button Classes="nav" Classes.active="{Binding IsProfileMode}" Content="Эпюры PLAXIS" Command="{Binding ShowProfileCommand}" />
         </StackPanel>
-        <TextBlock Grid.Column="3" Text="СП 63.13330.2018 с Изм. 1" Foreground="#7F929B" FontSize="11" VerticalAlignment="Center" />
+        <TextBlock Grid.Column="3" Text="СП 63.13330.2018 с Изм. 1" Foreground="#C3CDD1" FontSize="11" VerticalAlignment="Center" />
       </Grid>
     </Border>
 
@@ -41,7 +41,7 @@
             <TextBox Grid.Column="1" Classes="title" Text="{Binding Title}" Width="280" Watermark="Название расчёта" VerticalAlignment="Center" />
             <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" Margin="16,0">
               <ProgressBar Width="90" Value="{Binding Progress}" IsVisible="{Binding ShowProgress}" IsIndeterminate="{Binding !Progress}" VerticalAlignment="Center" />
-              <TextBlock Text="{Binding StatusText}" FontSize="11" Foreground="{StaticResource GbGrey}" VerticalAlignment="Center" MaxWidth="420" TextTrimming="CharacterEllipsis" />
+              <TextBlock Text="{Binding StatusText}" ToolTip.Tip="{Binding StatusText}" FontSize="11" Foreground="{StaticResource GbGrey}" VerticalAlignment="Center" MaxWidth="420" TextTrimming="CharacterEllipsis" />
               <Button Classes="tool" Content="Остановить" Command="{Binding CancelCommand}" IsVisible="{Binding IsBusy}" />
             </StackPanel>
             <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center" Margin="0,0,12,0">
@@ -70,7 +70,8 @@
             </StackPanel>
             <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
               <Button Content="Подобрать" Command="{Binding SelectCommand}" ToolTip.Tip="Подбор армирования по диапазону из вкладки «Подбор»" />
-              <Button Classes="apply" Content="Отчёт Word…" Command="{Binding ExportReportCommand}" />
+              <Button Classes="apply" Content="Рассчитать" Command="{Binding CheckCommand}" />
+              <Button Classes="tool" Content="Отчёт Word…" Command="{Binding ExportReportCommand}" />
             </StackPanel>
           </Grid>
         </Border>
@@ -85,7 +86,7 @@
           </Grid.ColumnDefinitions>
           <!-- ===== Inputs ===== -->
           <Border Classes="panel">
-            <ScrollViewer VerticalScrollBarVisibility="Auto">
+            <ScrollViewer x:Name="InputScroll" Focusable="True" AutomationProperties.Name="Исходные данные" VerticalScrollBarVisibility="Auto">
               <StackPanel Margin="0,0,0,8">
 
                 <!-- Arbitrary section: outline -->
@@ -95,7 +96,7 @@
                       <ListBox.ItemsPanel><ItemsPanelTemplate><WrapPanel Orientation="Horizontal" ItemSpacing="0" LineSpacing="4" /></ItemsPanelTemplate></ListBox.ItemsPanel>
                       <ListBox.ItemTemplate>
                         <DataTemplate x:DataType="vm:SectionTile">
-                          <Panel Background="Transparent" ToolTip.Tip="{Binding Name}">
+                          <Panel Background="Transparent" AutomationProperties.Name="{Binding Name}" ToolTip.Tip="{Binding Name}">
                             <Path Data="{Binding Icon}" Width="20" Height="20" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center" />
                           </Panel>
                         </DataTemplate>
@@ -162,16 +163,13 @@
                     <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
                       <Button Classes="seg first small" Classes.selected="{Binding IsContour}" Command="{Binding SetArrangementCommand}" CommandParameter="0" Content="По контуру"
                               ToolTip.Tip="Стержни в углах контура, смещённого на a, и промежуточные с шагом не более s" />
-                      <Button Classes="seg last small" Classes.selected="{Binding IsManual}" Command="{Binding SetArrangementCommand}" CommandParameter="1" Content="Таблицей" />
+                      <Button Classes="seg last small" Classes.selected="{Binding IsManual}" Command="{Binding SetArrangementCommand}" CommandParameter="1" Content="Таблица стержней" ToolTip.Tip="При первом переходе копируется контур. Повторное открытие сохраняет ручную правку." />
                     </StackPanel>
                     <StackPanel IsVisible="{Binding IsContour}">
                       <c:Field Header="a, мм — до оси стержней"><TextBox Text="{Binding BarAxis}" /></c:Field>
                       <c:Field Header="Ø, мм"><TextBox Text="{Binding BarDiameter}" /></c:Field>
                       <c:Field Header="s, мм — шаг не более"><TextBox Text="{Binding BarSpacing}" /></c:Field>
-                      <Grid ColumnDefinitions="*,Auto" Margin="0,2,0,0">
-                        <TextBlock Classes="sub" Text="{Binding ContourText}" VerticalAlignment="Center" Margin="0" />
-                        <Button Grid.Column="1" Classes="tool" Content="Править таблицей" Command="{Binding ContourToTableCommand}" ToolTip.Tip="Перенести расстановку в таблицу, чтобы сдвинуть, добавить или удалить отдельные стержни" />
-                      </Grid>
+                      <TextBlock Classes="sub" Text="{Binding ContourText}" Margin="0,2,0,0" />
                     </StackPanel>
                     <StackPanel IsVisible="{Binding IsManual}" Spacing="4">
                       <Grid ColumnDefinitions="*,Auto,Auto,Auto">
@@ -314,9 +312,14 @@
 
           <!-- ===== Forces and results ===== -->
           <Grid Grid.Column="2" RowDefinitions="Auto,2*,6,3*">
-            <Border Classes="notice bad" Margin="0,0,0,8" IsVisible="{Binding HasInputErrors}">
-              <TextBlock Text="{Binding InputErrors}" TextWrapping="Wrap" FontSize="11.5" />
-            </Border>
+            <StackPanel Spacing="4">
+              <Border Classes="notice bad" Margin="0,0,0,8" IsVisible="{Binding HasInputErrors}">
+                <TextBlock Text="{Binding InputErrors}" TextWrapping="Wrap" FontSize="11.5" />
+              </Border>
+              <Border Classes="notice warn" Margin="0,0,0,8" IsVisible="{Binding ResultIsStale}">
+                <TextBlock Text="Результат устарел. Рассчитайте текущие данные." TextWrapping="Wrap" FontSize="11.5" />
+              </Border>
+            </StackPanel>
 
             <Border Grid.Row="1" Classes="panel">
               <DockPanel>
@@ -328,9 +331,10 @@
                       <Button Classes="tool" Content="+ Строка" Command="{Binding AddLoadCommand}" ToolTip.Tip="γf, kдл и вид — как у выбранной строки" />
                       <Button Classes="tool" Content="Копия" Command="{Binding DuplicateLoadCommand}" />
                       <Button Classes="tool" Content="Удалить" Command="{Binding RemoveLoadCommand}" ToolTip.Tip="Delete" />
-                      <Button Classes="tool" Content="Вставить" Command="{Binding PasteLoadsCommand}" ToolTip.Tip="Ctrl+V. Столбцы из Excel: [№] N Mx My Q [γf] [kдл]" />
+                      <Button Classes="tool" Content="Вставить" Command="{Binding PasteLoadsCommand}" ToolTip.Tip="Ctrl+V. Столбцы Excel: [№] N Mx My Q [γf] [kдл]. При неоднозначном формате включите заголовки." />
                       <Button Classes="tool" Content="Mx ⇄ My" Command="{Binding SwapPlaneCommand}" ToolTip.Tip="Сменить силовую плоскость" />
                       <Button Classes="tool" Content="Очистить" Command="{Binding ClearLoadsCommand}" />
+                      <Button x:Name="ToggleSketch" Classes="tool" IsVisible="False" Content="Показать эскиз" Click="ToggleSketchPane" />
                     </WrapPanel>
                   </Grid>
                 </Border>
@@ -346,12 +350,12 @@
                           SelectionMode="Single" GridLinesVisibility="All" HeadersVisibility="Column">
                   <DataGrid.Columns>
                     <DataGridTextColumn x:DataType="vm:LoadRowViewModel" Header="№" Binding="{Binding Name}" Width="0.9*" />
-                    <DataGridTextColumn x:DataType="vm:LoadRowViewModel" Header="N, кН" Binding="{Binding N}" Width="*" CellStyleClasses="num" />
-                    <DataGridTextColumn x:DataType="vm:LoadRowViewModel" Header="Mx, кН·м" Binding="{Binding Mx}" Width="*" CellStyleClasses="num" />
-                    <DataGridTextColumn x:DataType="vm:LoadRowViewModel" Header="My, кН·м" Binding="{Binding My}" Width="*" CellStyleClasses="num" />
-                    <DataGridTextColumn x:DataType="vm:LoadRowViewModel" Header="Q, кН" Binding="{Binding Q}" Width="0.85*" CellStyleClasses="num" />
-                    <DataGridTextColumn x:DataType="vm:LoadRowViewModel" Header="γf" Binding="{Binding LoadFactor}" Width="0.6*" CellStyleClasses="num" IsVisible="False" />
-                    <DataGridTextColumn x:DataType="vm:LoadRowViewModel" Header="kдл" Binding="{Binding SustainedShare}" Width="0.6*" CellStyleClasses="num" IsVisible="False" />
+                    <DataGridTextColumn x:DataType="vm:LoadRowViewModel" Header="N, кН" Binding="{Binding N}" MinWidth="58" Width="*" CellStyleClasses="num" />
+                    <DataGridTextColumn x:DataType="vm:LoadRowViewModel" Header="Mx, кН·м" Binding="{Binding Mx}" MinWidth="58" Width="*" CellStyleClasses="num" />
+                    <DataGridTextColumn x:DataType="vm:LoadRowViewModel" Header="My, кН·м" Binding="{Binding My}" MinWidth="58" Width="*" CellStyleClasses="num" />
+                    <DataGridTextColumn x:DataType="vm:LoadRowViewModel" Header="Q, кН" Binding="{Binding Q}" MinWidth="58" Width="0.85*" CellStyleClasses="num" />
+                    <DataGridTextColumn x:DataType="vm:LoadRowViewModel" Header="γf" Binding="{Binding LoadFactor}" Width="0.6*" MinWidth="48" CellStyleClasses="num" IsVisible="False" />
+                    <DataGridTextColumn x:DataType="vm:LoadRowViewModel" Header="kдл" Binding="{Binding SustainedShare}" Width="0.6*" MinWidth="52" CellStyleClasses="num" IsVisible="False" />
                     <DataGridTemplateColumn Header="Вид" Width="122">
                       <DataGridTemplateColumn.CellTemplate>
                         <DataTemplate x:DataType="vm:LoadRowViewModel">
@@ -368,7 +372,7 @@
             <GridSplitter Grid.Row="2" Classes="workspace" ResizeDirection="Rows" ResizeBehavior="PreviousAndNext" VerticalAlignment="Stretch" ToolTip.Tip="Высота таблиц усилий и результатов" />
 
             <Border Grid.Row="3" Classes="panel">
-              <TabControl SelectedIndex="{Binding SelectedTab}" Margin="12,0,12,8">
+              <TabControl x:Name="SectionResults" AutomationProperties.Name="Проверки и результаты" SelectedIndex="{Binding SelectedTab}" Margin="12,0,12,8">
                 <TabItem Header="Проверки по сочетаниям">
                   <Panel Classes.stale="{Binding ResultIsStale}" Margin="0,6,0,0">
                     <TextBlock Classes="sub" Text="Результат появится после ввода исходных данных" IsVisible="{Binding !HasResult}" />
@@ -481,7 +485,7 @@
           <GridSplitter x:Name="ResultDivider" Grid.Column="3" Classes="workspace" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" HorizontalAlignment="Stretch" ToolTip.Tip="Ширина результатов (стрелки, двойной щелчок — сброс)" />
 
           <!-- ===== Section and verdict ===== -->
-          <ScrollViewer Grid.Column="4" VerticalScrollBarVisibility="Auto">
+          <ScrollViewer x:Name="SketchPane" Grid.Column="4" VerticalScrollBarVisibility="Auto">
             <StackPanel Spacing="10">
               <Border Classes="panel">
                 <StackPanel>

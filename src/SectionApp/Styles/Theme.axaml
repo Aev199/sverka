@@ -61,10 +61,15 @@
         <ControlTemplate>
           <StackPanel>
             <Border Classes="groupHeader">
-              <Grid ColumnDefinitions="Auto,*">
-                <ToggleButton Classes="chevron" IsChecked="{TemplateBinding IsExpanded, Mode=TwoWay}" />
-                <ContentPresenter Grid.Column="1" Content="{TemplateBinding Header}" VerticalAlignment="Center" />
-              </Grid>
+              <Panel>
+                <ToggleButton Classes="groupTitle" Content="{TemplateBinding TextHeader}" IsVisible="{TemplateBinding HasTextHeader}"
+                              IsChecked="{TemplateBinding IsExpanded, Mode=TwoWay}" />
+                <Grid ColumnDefinitions="Auto,*" IsVisible="{Binding !HasTextHeader, RelativeSource={RelativeSource TemplatedParent}}">
+                  <ToggleButton Classes="chevron" AutomationProperties.Name="Свернуть или развернуть параметры"
+                                IsChecked="{TemplateBinding IsExpanded, Mode=TwoWay}" />
+                  <ContentPresenter Grid.Column="1" Content="{TemplateBinding Header}" VerticalAlignment="Center" />
+                </Grid>
+              </Panel>
             </Border>
             <ContentPresenter Content="{TemplateBinding Content}" IsVisible="{TemplateBinding IsExpanded}" Margin="14,6,14,10" />
           </StackPanel>
@@ -467,6 +472,14 @@
   </Style>
   <Style Selector="Border.groupHeader CheckBox TextBlock">
     <Setter Property="FontSize" Value="11" />
+  </Style>
+  <Style Selector="ToggleButton.groupTitle">
+    <Setter Property="Padding" Value="6,0" />
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <Setter Property="HorizontalContentAlignment" Value="Left" />
+    <Setter Property="MinHeight" Value="32" />
+    <Setter Property="FontSize" Value="11" />
+    <Setter Property="FontWeight" Value="SemiBold" />
   </Style>
   <Style Selector="ToggleButton.chevron">
     <Setter Property="Width" Value="22" />

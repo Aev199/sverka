@@ -859,6 +859,12 @@ public class ProfileTests(ITestOutputHelper output)
         var assessment = RequiredReinforcement.Assess([Row("normal_strength", "passed", 0.5), Row("shear_inclined", "indeterminate", null)]);
         Assert.Equal("indeterminate", assessment.Status);
         Assert.Contains("shear_inclined", assessment.Note);
+        var normal = Row("normal_strength", "passed", 0.5);
+        var skipped = Row("shear_inclined", "not_applicable", null) with { Reason = "circular_biaxial_moment_not_supported" };
+        Assert.Equal("indeterminate", RequiredReinforcement.Assess([normal, skipped]).Status);
+        Assert.Equal("ok", RequiredReinforcement.Assess([normal]).Status); // Q disabled.
+        Assert.Equal("ok", RequiredReinforcement.Assess([normal, Row("inclined_moment", "not_evaluated", null)
+            with { Reason = "inclined_moment_not_requested" }]).Status);
         Assert.Equal("indeterminate", RequiredReinforcement.Assess([]).Status);
         Assert.Equal("exceeded", RequiredReinforcement.Assess([Row("normal_strength", "failed", 1.5), Row("shear_inclined", "indeterminate", null)]).Status);
     }

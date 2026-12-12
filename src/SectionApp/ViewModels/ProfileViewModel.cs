@@ -183,6 +183,37 @@ public partial class ProfileViewModel : ObservableObject
     readonly MainViewModel main;
     ProfileProject project = new();
     ForceProfile? forces;
+    (PlaxisExport Source, string Key)? confirmationInput;
+
+    string ForcesConfirmationKey()
+    {
+        var s = project.Settings;
+        return JsonSerializer.Serialize(new
+        {
+            s.ForceUnit, s.LengthUnit, s.Scenario, s.PileSpacingM, s.PanelWidthM, s.MomentSign,
+            s.AlignPileHeads, s.IgnoreAxialForce, s.SkipInactiveZeroN, s.PeakCuts, project.Phases,
+        });
+    }
+
+    ProfileProject CalculationSnapshot() => new()
+    {
+        Title = project.Title,
+        Source = project.Source, // Existing raw import is read-only; a new import replaces the reference.
+        Section = project.Section, // The view model replaces the section object whenever it refreshes.
+        Settings = JsonSerializer.Deserialize<ProfileSettings>(JsonSerializer.Serialize(project.Settings))!,
+        Phases = JsonSerializer.Deserialize<List<PhaseSetting>>(JsonSerializer.Serialize(project.Phases))!,
+        PileTypes = JsonSerializer.Deserialize<List<SavedPileType>>(JsonSerializer.Serialize(project.PileTypes))!,
+    };
+
+    (ProfileProject Project, PlaxisExport? Source, string Key) CalculationContext() => (project, project.Source, Key());
+
+    void EnsureCalculationContext((ProfileProject Project, PlaxisExport? Source, string Key) old, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        RefreshForces();
+        if (forces is null || !ReferenceEquals(project, old.Project) || !ReferenceEquals(project.Source, old.Source) || Key() != old.Key)
+            throw new InvalidOperationException("Данные изменились во время расчёта. Выполните расчёт заново.");
+    }
     (PlaxisExport Source, string Key)? forcesKey;
     ReinforcementProfile? result;
     PlaxisCatalog? catalog;
@@ -242,17 +273,23 @@ public partial class ProfileViewModel : ObservableObject
     [ObservableProperty, NotifyPropertyChangedFor(nameof(RightHeader), nameof(LeftHeader))] int excavationIndex;
     [ObservableProperty] string excavationText = "";
     [ObservableProperty] bool alignPileHeads = true;
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsWall), nameof(Is3D), nameof(ShowPileSpacing), nameof(RightHeader))] int scenarioIndex;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsWall), nameof(Is3D), nameof(ShowPileSpacing), nameof(RightHeader),
+        nameof(ExportText), nameof(HasTyping), nameof(HasNoTyping))] int scenarioIndex;
     public ProfileScenario Scenario => (ProfileScenario)ScenarioIndex;
     public bool Is3D => Scenario == ProfileScenario.Piles3D;
     public bool ShowPileSpacing => Scenario == ProfileScenario.RetainingPiles;
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsCheck), nameof(IsTyping), nameof(IsStations), nameof(TableTitle), nameof(ExportText), nameof(HasTyping), nameof(HasNoTyping), nameof(ColorModes))] int modeIndex;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsCheck), nameof(IsTyping), nameof(IsStations), nameof(TableTitle), nameof(ExportText), nameof(HasTyping), nameof(HasNoTyping), nameof(ColorModes), nameof(CalculateText))] int modeIndex;
     public bool IsCheck => ModeIndex == 1;
     public bool IsTyping => ModeIndex == 2;
     public bool IsStations => !IsTyping;
     public string TableTitle => IsTyping ? "Типы свай" : IsCheck ? "Проверка сечения" : "Требуемое армирование";
-    public string ExportText => IsTyping || IsCheck && Is3D ? "Сохранить таблицу…" : "Сохранить для Revit…";
-    [ObservableProperty] string typeCount = "3";
+    bool ExportTypes => IsTyping || IsCheck && Is3D;
+    public string ExportText => ExportTypes ? "Сохранить CSV…" : "JSON для Revit…";
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(TypeCountStatus), nameof(RegroupText))] string typeCount = "3";
+    public string TypeCountStatus => $"Сейчас: {Types.Count} · запрошено: {TypeCount}";
+    public string RegroupText => int.TryParse(TypeCount, out int count) && count >= 1 ? $"Пересобрать: {count}" : "Пересобрать типы";
+    public string CalculateText => IsTyping && Types.Count > 0 ? "Пересчитать текущие типы" : "Рассчитать";
+
     public ObservableCollection<TypeRowViewModel> Types { get; } = [];
     public ObservableCollection<PileRowViewModel> PileRows { get; } = [];
     [ObservableProperty] TypeRowViewModel? selectedType;
@@ -274,7 +311,6 @@ public partial class ProfileViewModel : ObservableObject
     [ObservableProperty] string selectionText = "";
     public ObservableCollection<string> TypeTargets { get; } = [];
     [ObservableProperty] int targetIndex;
-    [ObservableProperty] PileRowViewModel? selectedPileRow;
     bool syncing;
     [ObservableProperty] string momentSignText = "";
     [ObservableProperty] bool ignoreAxialForce;
@@ -306,6 +342,8 @@ public partial class ProfileViewModel : ObservableObject
     [ObservableProperty] Bitmap? chart;
     public ObservableCollection<StationRowViewModel> Stations { get; } = [];
     [ObservableProperty, NotifyCanExecuteChangedFor(nameof(ConnectCommand), nameof(LoadInputPhasesCommand), nameof(LoadSelectionCommand), nameof(LoadForcesCommand), nameof(CalculateCommand), nameof(ExportRevitCommand), nameof(MovePilesCommand), nameof(NewTypeCommand), nameof(ToggleLockCommand), nameof(Open3DCommand), nameof(Prepare3DCommand))]
+    [NotifyCanExecuteChangedFor(nameof(OpenExportCommand), nameof(SaveProjectCommand), nameof(RegroupCommand),
+        nameof(SplitCageZoneCommand), nameof(ApplyCageCommand), nameof(DiscardCageCommand))]
     bool isBusy;
     [ObservableProperty] double progress;
     [ObservableProperty] string status = "";
@@ -421,6 +459,15 @@ public partial class ProfileViewModel : ObservableObject
         // Section dimensions and calculation conditions are owned by the section workspace.
         if (IsWall) project.Settings.PanelWidthM = project.Section.Wall.WidthMm / 1000;
         SectionText = SectionSummary(project.Section);
+        var confirmedInput = (project.Source, ForcesConfirmationKey());
+        if (confirmationInput is { } old && old != confirmedInput && Confirmed)
+        {
+            loading = true;
+            Confirmed = false;
+            loading = false;
+            project.Settings.Confirmed = false;
+        }
+        confirmationInput = confirmedInput;
         string key = Key();
         if (HasResult) ResultIsStale = key != resultKey;
         if (previous is not null && forcesKey is { } cached && ReferenceEquals(cached.Source, project.Source) && cached.Key == key)
@@ -469,25 +516,22 @@ public partial class ProfileViewModel : ObservableObject
         await Busy("Проверка заданных каркасов…", async token =>
         {
             ColorModeIndex = 0;
-            if (drafts.Count > 0) throw new InvalidOperationException(PendingMessage);
-            demands = await Task.Run(() => PileTyping.ForCheck(project), token);
+            var context = CalculationContext();
+            var snapshot = CalculationSnapshot();
+            var candidate = await Task.Run(() => PileTyping.ForCheck(snapshot), token);
+            EnsureCalculationContext(context, token);
+            demands = candidate;
             demandsKey = null; // Direct checking has no interpolation tables; never reuse it for design.
             verified.Clear();
-            if (project.PileTypes.Count == 0)
-                project.PileTypes = [PileTyping.GivenType(demands, Enumerable.Range(0, demands.Piles.Count))];
-            var r = SavedPileType.Restore(demands, project.PileTypes, check: true);
+            var definitions = snapshot.PileTypes.Count == 0
+                ? [PileTyping.GivenType(demands, Enumerable.Range(0, demands.Piles.Count))] : snapshot.PileTypes;
+            var r = SavedPileType.Restore(demands, definitions, check: true);
             await Apply(r, token);
         });
     }
 
     [RelayCommand(CanExecute = nameof(CanRun))]
-    async Task Regroup()
-    {
-        if (!IsTyping) return;
-        // Explicit regrouping is distinct from rechecking the saved manual partition.
-        project.PileTypes.Clear();
-        await Calculate();
-    }
+    Task Regroup() => IsTyping ? CalculateCore(regroup: true) : Task.CompletedTask;
 
     public ObservableCollection<CageZoneRow> CageZones { get; } = [];
     [ObservableProperty] bool cageEditsPending;
@@ -498,23 +542,39 @@ public partial class ProfileViewModel : ObservableObject
     string? shownKey;
     string PendingMessage => $"Изменения зон не применены ({string.Join(", ", drafts.Values.Select(x => $"Т{x.Number}"))}): «Применить и проверить» или «Отменить изменения»";
 
+    // Never replace the project, source or partition while any type owns an unapplied draft.
+    bool BlockPendingEdits()
+    {
+        if (drafts.Count == 0) return false;
+        Errors = PendingMessage;
+        return true;
+    }
+
+    bool CanEditDraft() => !IsBusy && shownKey is not null && drafts.ContainsKey(shownKey);
+
     void WatchCageEdits()
     {
         foreach (var row in CageZones) { row.PropertyChanged -= CageEdited; row.PropertyChanged += CageEdited; }
     }
-    void CageEdited(object? sender, PropertyChangedEventArgs e) => KeepDraft();
+    void CageEdited(object? sender, PropertyChangedEventArgs e)
+    {
+        if (sender is CageZoneRow row && CageZones.Contains(row)) KeepDraft();
+    }
 
     void KeepDraft()
     {
         if (shownKey is null) return;
         drafts[shownKey] = (SelectedTypeNumber, CageZones.ToList());
         ShowPending();
+        Status = PendingText;
     }
 
     void ShowPending()
     {
         CageEditsPending = drafts.Count > 0;
-        PendingText = drafts.Count == 0 ? "" : "Изменения не применены: " + string.Join(", ", drafts.Values.Select(x => $"Т{x.Number}"));
+        PendingText = drafts.Count == 0 ? "" : "Черновики зон: " + string.Join(", ", drafts.Values.Select(x => $"Т{x.Number}"));
+        DiscardCageCommand.NotifyCanExecuteChanged();
+        ApplyCageCommand.NotifyCanExecuteChanged();
     }
 
     void ClearDrafts()
@@ -523,12 +583,14 @@ public partial class ProfileViewModel : ObservableObject
         ShowPending();
     }
 
-    [RelayCommand(CanExecute = nameof(CanEdit))]
+    [RelayCommand(CanExecute = nameof(CanEditDraft))]
     void DiscardCage()
     {
-        if (shownKey is not null) drafts.Remove(shownKey);
-        ShowPending();
+        if (!CanEditDraft()) return;
+        drafts.Remove(shownKey!);
         ShowTypeDetails();
+        Errors = "";
+        Status = $"Правки зон Т{SelectedTypeNumber} отменены";
     }
 
     [RelayCommand(CanExecute = nameof(CanEdit))]
@@ -549,10 +611,15 @@ public partial class ProfileViewModel : ObservableObject
         catch (InvalidOperationException ex) { Errors = ex.Message; }
     }
 
-    [RelayCommand(CanExecute = nameof(CanEdit))]
+    [RelayCommand(CanExecute = nameof(CanEditDraft))]
     async Task ApplyCage()
     {
-        if (!IsCheck || typing is null || ResultIsStale) { Errors = "Сначала пересчитайте текущие данные в режиме проверки"; return; }
+        if (!CanEditDraft()) return;
+        if (!IsCheck || typing is null || ResultIsStale)
+        {
+            Errors = "Данные изменены. Верните исходные параметры для применения зон или отмените правки зон перед пересчётом";
+            return;
+        }
         var t = typing.Types.FirstOrDefault(t => t.Number == SelectedTypeNumber);
         if (t is null) return;
         try
@@ -561,23 +628,24 @@ public partial class ProfileViewModel : ObservableObject
             SavedPileType.ValidateZones(zones, t.Head, t.Tip);
             var edited = t with { Zones = zones };
             var r = typing with { Types = typing.Types.Select(x => x.Number == t.Number ? edited : x).ToList() };
-            var draft = drafts.GetValueOrDefault(t.Key);
-            drafts.Remove(t.Key);
-            await Busy("Проверка заданного каркаса…", token => Apply(r, token));
-            // Not applied (an error, a stop): the edits stay.
-            static object Geometry(TypeZone z) => (z.Top, z.Bottom, z.Bars, z.SpiralMm, z.PitchMm);
-            var now = typing?.Types.FirstOrDefault(x => x.Key == t.Key);
-            bool applied = now is not null && now.Zones.Select(Geometry).SequenceEqual(zones.Select(Geometry));
-            if (!applied && draft.Rows is not null) drafts[t.Key] = draft;
-            ShowPending();
-            ShowTypeDetails();
+            // Keep the draft through cancellation and verification errors, even if its geometry matches the old one.
+            await Busy("Проверка заданного каркаса…", async token =>
+            {
+                var previous = typing;
+                await Apply(r, token);
+                if (ReferenceEquals(previous, typing) || ResultIsStale) return;
+                drafts.Remove(t.Key);
+                ShowTypeDetails();
+                Status = $"Правки зон Т{t.Number} применены, проверка выполнена";
+            });
         }
         catch (InvalidOperationException ex) { Errors = ex.Message; }
     }
 
-    async Task CalculateTyping()
+    async Task CalculateTyping(bool regroup)
     {
-        var p = project;
+        var context = CalculationContext();
+        var p = CalculationSnapshot();
         int count = p.Settings.TypeCount;
         // Types locked by the engineer stay (with the same demands).
         var locked = typing is not null && demands is not null && demandsKey == DemandKey()
@@ -592,7 +660,9 @@ public partial class ProfileViewModel : ObservableObject
                     Progress = 100.0 * x.Done / x.Total;
                     Status = $"Таблицы требуемой арматуры (расчёт ядра): {x.Done} из {x.Total}";
                 });
-                demands = await Task.Run(() => PileTyping.Demand(p, progress, token), token);
+                var nextDemands = await Task.Run(() => PileTyping.Demand(p, progress, token), token);
+                EnsureCalculationContext(context, token);
+                demands = nextDemands;
                 demandsKey = dkey;
                 verified.Clear();
                 locked = [];
@@ -602,9 +672,11 @@ public partial class ProfileViewModel : ObservableObject
             Progress = 0;
             // The steel curve belongs to the demands: kept for the saved partition while they are the same.
             var curve = typing is not null && ReferenceEquals(typing.Demands, d) ? typing.Curve : [];
-            var grouped = await Task.Run(() => project.PileTypes.Count > 0
-                ? SavedPileType.Restore(d, project.PileTypes, check: false) with { Curve = curve }
+            // Keep saved manual assignments until a replacement is successfully checked.
+            var grouped = await Task.Run(() => !regroup && project.PileTypes.Count > 0
+                ? SavedPileType.Restore(d, p.PileTypes, check: false) with { Curve = curve }
                 : PileTyping.Group(d, count, locked), token);
+            EnsureCalculationContext(context, token);
             await Apply(grouped, token);
         });
     }
@@ -615,6 +687,7 @@ public partial class ProfileViewModel : ObservableObject
     /// </summary>
     async Task Apply(TypingResult r, CancellationToken token)
     {
+        var context = CalculationContext();
         // Checked types by their piles and the cage kind (one cage or zones); a given cage also by its zones, so moving
         // piles or editing one type does not check the unchanged types again.
         var inv = CultureInfo.InvariantCulture;
@@ -637,6 +710,7 @@ public partial class ProfileViewModel : ObservableObject
         bool redesign = !IsCheck;
         r = await Task.Run(() => PileTyping.Verify(r, cancel: token, only: t => !t.Verified, redesign: redesign,
             batchProgress: (n, total, z, zones) => check.Report((n, total, z, zones))), token);
+        EnsureCalculationContext(context, token);
         foreach (var t in r.Types) verified[Cached(t)] = t;
         typing = r;
         project.PileTypes = SavedPileType.Capture(r);
@@ -649,6 +723,8 @@ public partial class ProfileViewModel : ObservableObject
     {
         if (typing is null) return;
         int keep = SelectedTypeNumber;
+        // A grid reset temporarily clears its selection. Keep the logical pile IDs until the new rows exist.
+        syncing = true;
         Stations.Clear(); SelectedStation = null;
         Types.Clear(); PileRows.Clear(); TypeTargets.Clear();
         foreach (var t in typing.Types)
@@ -657,6 +733,7 @@ public partial class ProfileViewModel : ObservableObject
             TypeTargets.Add($"Т{t.Number}");
             foreach (var m in t.Members) PileRows.Add(new PileRowViewModel(m, t, IsCheck));
         }
+        OnPropertyChanged(nameof(TypeCountStatus)); OnPropertyChanged(nameof(CalculateText));
         HasResult = true; ResultIsStale = false;
         var d = typing.Demands;
         double? k = typing.Types.Any(t => t.K is null) ? null : typing.Types.Max(t => t.K);
@@ -669,15 +746,12 @@ public partial class ProfileViewModel : ObservableObject
             Summary = $"Проверка заданного армирования: {d.Piles.Count} свай, {typing.Types.Count} типов; "
                 + (k is null ? "проверка не завершена" : k > 1 ? $"НЕ обеспечено, Kmax {ReportWriter.Utilization(k)}" : $"запрошенные проверки выполнены, Kmax {ReportWriter.Utilization(k)}")
                 + (!project.Section.Conditions.ShearCheck ? ". Q не запрошен" : "");
-        Status = IsCheck ? "Проверка типов выполнена; арматура не изменялась" : $"Типизация: {typing.Types.Count} типов (таблицы: {d.TablePoints} точек)";
+        Status = IsCheck ? "Проверка типов выполнена" : $"Типизация: {typing.Types.Count} типов (таблицы: {d.TablePoints} точек)";
         Suggested = PileTyping.Suggested(typing.Curve) ?? 0;
-        syncing = true;
         CurveCount = typing.Types.Count;
-        syncing = false;
         OnPropertyChanged(nameof(Typing)); OnPropertyChanged(nameof(HasTyping)); OnPropertyChanged(nameof(HasNoTyping));
         SelectedTypeNumber = typing.Types.Any(t => t.Number == keep) ? keep : typing.Types.FirstOrDefault()?.Number ?? 0;
-        SelectedPiles = SelectedPiles.Where(i => i < d.Piles.Count).ToList();
-        syncing = true;
+        SelectedPiles = SelectedPiles.Where(i => i >= 0 && i < d.Piles.Count).ToList();
         SelectedType = Types.FirstOrDefault(t => t.Type.Number == SelectedTypeNumber);
         TargetIndex = Math.Max(0, Types.ToList().FindIndex(t => t.Type.Number == SelectedTypeNumber));
         syncing = false;
@@ -703,22 +777,14 @@ public partial class ProfileViewModel : ObservableObject
 
     partial void OnSelectedPilesChanged(IReadOnlyList<int> value)
     {
-        SelectionText = value.Count == 0 ? "Сваи не выбраны: щелчок или рамка на плане" : $"Выбрано свай: {value.Count}";
-        if (syncing || value.Count != 1) return;
-        syncing = true;
-        SelectedPileRow = PileRows.FirstOrDefault(r => r.Pile.Pile == value[0]);
-        syncing = false;
+        SelectionText = value.Count == 0 ? "Выберите сваи на плане или в таблице" : $"Выбрано свай: {value.Count}";
     }
 
-    partial void OnSelectedPileRowChanged(PileRowViewModel? value)
+    internal void SelectPileRows(IReadOnlyList<PileRowViewModel> rows)
     {
-        if (syncing || value is null) return;
-        syncing = true;
-        SelectedPiles = [value.Pile.Pile];
-        SelectedTypeNumber = value.TypeNumber;
-        syncing = false;
-        SelectedType = Types.FirstOrDefault(t => t.Type.Number == value.TypeNumber);
-        ShowTypeDetails();
+        if (syncing) return;
+        SelectedPiles = rows.Select(r => r.Pile.Pile).ToArray();
+        if (rows.Count == 1) SelectedTypeNumber = rows[0].TypeNumber;
     }
 
     /// <summary>The knee of the steel curve: one more type saves less than 3 % of the steel.</summary>
@@ -739,8 +805,9 @@ public partial class ProfileViewModel : ObservableObject
     {
         var t = typing?.Types.FirstOrDefault(x => x.Number == SelectedTypeNumber);
         if (t is null) { StationSketch = null; StationText = ""; return; }
-        CageZones.Clear();
         shownKey = null;
+        SelectedCageZone = null;
+        CageZones.Clear();
         var given = typing!.Demands.Project.Section;
         if (drafts.TryGetValue(t.Key, out var draft)) foreach (var row in draft.Rows) CageZones.Add(row);
         else foreach (var z in t.Zones) CageZones.Add(CageZoneRow.FromZone(z, t.Head, given.Conditions.ShearPitchMm, given.Pile.SpiralDiameterMm));
@@ -766,7 +833,7 @@ public partial class ProfileViewModel : ObservableObject
     {
         if (typing is null || demands is null) return;
         if (ResultIsStale) { Errors = "Данные изменены — выполните расчёт заново"; return; }
-        if (drafts.Count > 0) { Errors = PendingMessage; return; }
+        if (BlockPendingEdits()) return;
         var groups = Partition();
         var locked = typing.Types.Select(t => t.Locked).ToList();
         if (change(groups, locked) is string problem) { Errors = problem; return; }
@@ -949,6 +1016,7 @@ public partial class ProfileViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(CanRun))]
     async Task LoadSelection()
     {
+        if (BlockPendingEdits()) return;
         if (PortOf(InputPort, "Input") is not int port) return;
         if (SelectedImportPhases(fromInput: true) is not { } phases) return;
         await Busy("PLAXIS: выделение в Input, результаты из Output…", async token =>
@@ -959,8 +1027,7 @@ public partial class ProfileViewModel : ObservableObject
                 log: ((IProgress<string>)log).Report, phaseNames: phases.Select(p => p.Name).ToList());
             if (export.OutputPort is int used) Port = used.ToString(CultureInfo.InvariantCulture);
             SaveSettings(input: port, output: export.OutputPort);
-            Adopt(export);
-            Status = $"Загружено: {string.Join(", ", export.Selection)}";
+            if (Adopt(export)) Status = $"Загружено: {string.Join(", ", export.Selection)}";
         });
     }
 
@@ -985,6 +1052,7 @@ public partial class ProfileViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(CanRun))]
     async Task LoadForces()
     {
+        if (BlockPendingEdits()) return;
         if (catalog is null) { Errors = "Сначала подключитесь к PLAXIS Output"; return; }
         if (PortNumber() is not int port) return;
         if (SelectedImportPhases(fromInput: false) is not { } phases) return;
@@ -993,13 +1061,14 @@ public partial class ProfileViewModel : ObservableObject
         await Busy("Чтение результатов PLAXIS…", async token =>
         {
             var export = await PlaxisBridge.Extract(PythonPath, port, Password, selected, phases.Select(p => p.Id).ToList(), token);
-            Adopt(export);
+            if (Adopt(export)) Status = "Усилия PLAXIS загружены";
         });
     }
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanRun))]
     async Task OpenExport()
     {
+        if (IsBusy || BlockPendingEdits()) return;
         if (Storage?.Invoke() is not { } storage) return;
         var files = await storage.OpenFilePickerAsync(new FilePickerOpenOptions
         {
@@ -1013,16 +1082,26 @@ public partial class ProfileViewModel : ObservableObject
             string json = await reader.ReadToEndAsync();
             using (var doc = JsonDocument.Parse(json))
             {
-                if (doc.RootElement.TryGetProperty("Section", out _)) { Open(ProfileProject.Deserialize(json)); Status = $"Открыт {files[0].Name}"; return; }
+                if (IsBusy || BlockPendingEdits()) return;
+                if (doc.RootElement.TryGetProperty("Section", out _))
+                {
+                    Open(ProfileProject.Deserialize(json));
+                    Status = $"Открыт {files[0].Name}";
+                    return;
+                }
             }
-            Adopt(PlaxisBridge.Parse(json));
-            Status = $"Загружена выгрузка {files[0].Name}";
+            if (Adopt(PlaxisBridge.Parse(json))) Status = $"Загружена выгрузка {files[0].Name}";
         }
-        catch (Exception ex) when (ex is JsonException or InvalidDataException) { Errors = "Не удалось прочитать файл: " + ex.Message; }
+        catch (Exception ex) when (ex is JsonException or InvalidDataException or IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            Status = "Файл не открыт";
+            Errors = "Не удалось прочитать файл: " + ex.Message;
+        }
     }
 
-    void Adopt(PlaxisExport export)
+    bool Adopt(PlaxisExport export)
     {
+        if (BlockPendingEdits()) return false;
         project.UseSource(export);
         // The task follows the model: a 3D group of piles — typing, otherwise the required reinforcement.
         int piles = export.Objects.Select(o => o.Pile).Distinct().Count();
@@ -1032,10 +1111,14 @@ public partial class ProfileViewModel : ObservableObject
         ShowSource();
         ClearResult();
         RefreshForces();
+        return true;
     }
 
     internal void Open(ProfileProject p)
     {
+        if (IsBusy || BlockPendingEdits()) return;
+        if (p.Source is null) throw new InvalidDataException("В проекте нет выгрузки PLAXIS");
+        confirmationInput = null;
         project = p;
         main.Load(p.Section);
         LoadSettings();
@@ -1089,9 +1172,16 @@ public partial class ProfileViewModel : ObservableObject
     async Task<bool> ConfirmCalculationForces()
     {
         if (project.Settings.Confirmed) return true;
+        var requested = confirmationInput;
         if (ConfirmForces is null || !await ConfirmForces(ForcesSummary()))
         {
             Errors = "Сверьте с Output единицы, масштаб и знак момента";
+            return false;
+        }
+        RefreshForces();
+        if (forces is null || requested != confirmationInput)
+        {
+            if (forces is not null) Errors = "Данные изменились во время сверки. Подтвердите новые усилия.";
             return false;
         }
         Confirmed = true;
@@ -1100,14 +1190,18 @@ public partial class ProfileViewModel : ObservableObject
     }
 
     [RelayCommand(CanExecute = nameof(CanRun))]
-    async Task Calculate()
+    Task Calculate() => CalculateCore(regroup: false);
+
+    async Task CalculateCore(bool regroup)
     {
+        if (BlockPendingEdits()) return;
         RefreshForces();
         if (forces is null) { if (Errors.Length == 0) Errors = "Загрузите усилия PLAXIS"; return; }
         if (!await ConfirmCalculationForces()) return;
         if (IsCheck && Is3D) { await CalculatePileCheck(); return; }
-        if (IsTyping) { await CalculateTyping(); return; }
-        var p = project;
+        if (IsTyping) { await CalculateTyping(regroup); return; }
+        var context = CalculationContext();
+        var p = CalculationSnapshot();
         bool check = IsCheck;
         string what = check ? "Проверка сечения" : "Подбор армирования";
         await Busy(what + "…", async token =>
@@ -1117,9 +1211,10 @@ public partial class ProfileViewModel : ObservableObject
                 Progress = 100.0 * x.Done / x.Total;
                 Status = $"{what}: {x.Done} из {x.Total} сечений";
             });
-            string key = Key();
-            result = await Task.Run(() => check ? RequiredReinforcement.Check(p, progress, token) : RequiredReinforcement.Run(p, progress, token), token);
-            resultKey = key;
+            var candidate = await Task.Run(() => check ? RequiredReinforcement.Check(p, progress, token) : RequiredReinforcement.Run(p, progress, token), token);
+            EnsureCalculationContext(context, token);
+            result = candidate;
+            resultKey = context.Key;
             typing = null; Types.Clear(); PileRows.Clear(); ClearDrafts();
             OnPropertyChanged(nameof(Typing)); OnPropertyChanged(nameof(HasTyping)); OnPropertyChanged(nameof(HasNoTyping));
             ShowResult();
@@ -1189,44 +1284,45 @@ public partial class ProfileViewModel : ObservableObject
     void ClearResult()
     {
         result = null; HasResult = false; ResultIsStale = false; Stations.Clear(); Summary = ""; SelectedStation = null;
-        typing = null; demands = null; sceneDemands = null; capacities = null; Types.Clear(); PileRows.Clear(); verified.Clear(); ClearDrafts();
+        typing = null; demands = null; sceneDemands = null; capacities = null; Types.Clear(); PileRows.Clear(); verified.Clear();
+        TypeTargets.Clear(); SelectedPiles = []; SelectedType = null; SelectedTypeNumber = 0;
+        shownKey = null; SelectedCageZone = null; CageZones.Clear(); ClearDrafts();
+        StationSketch = null; StationText = ""; ShowSettings = true;
         OnPropertyChanged(nameof(Typing)); OnPropertyChanged(nameof(HasTyping)); OnPropertyChanged(nameof(HasNoTyping));
     }
 
     [RelayCommand(CanExecute = nameof(CanRun))]
     async Task ExportRevit()
     {
+        if (BlockPendingEdits()) return;
         RefreshForces();
-        if (forces is null) return;
-        if (drafts.Count > 0) { Errors = PendingMessage; return; }
-        if (typing is not null && !ResultIsStale)
+        if (forces is null)
         {
-            if (Storage?.Invoke() is not { } st) return;
-            var csv = await st.SaveFilePickerAsync(new FilePickerSaveOptions
-            {
-                Title = "Типы свай", SuggestedFileName = Safe(project.Title) + ".types.csv", DefaultExtension = "csv",
-                FileTypeChoices = [new FilePickerFileType("CSV (Excel)") { Patterns = ["*.csv"] }],
-            });
-            if (csv is null) return;
-            await using var cs = await csv.OpenWriteAsync();
-            // UTF-8 with BOM: Excel opens the Cyrillic text right.
-            await using var cw = new StreamWriter(cs, new System.Text.UTF8Encoding(true));
-            await cw.WriteAsync(TypingCsv(typing));
-            Status = $"Сохранено: {csv.Name}";
+            if (!HasErrors) Errors = "Загрузите усилия PLAXIS";
             return;
         }
-        if (result is null || ResultIsStale) { Errors = "Выполните подбор армирования"; return; }
-        if (Storage?.Invoke() is not { } storage) return;
-        var file = await storage.SaveFilePickerAsync(new FilePickerSaveOptions
+        if (ResultIsStale || (ExportTypes ? typing is null : result is null))
         {
-            Title = "Эпюра армирования для Revit", SuggestedFileName = Safe(project.Title) + ".reinforcement.json", DefaultExtension = "json",
-            FileTypeChoices = [new FilePickerFileType("Эпюра армирования") { Patterns = ["*.reinforcement.json", "*.json"] }],
-        });
-        if (file is null) return;
-        await using var stream = await file.OpenWriteAsync();
-        await using var writer = new StreamWriter(stream);
-        await writer.WriteAsync(RevitExport.Json(result));
-        Status = $"Сохранено: {file.Name}";
+            var action = IsCheck ? "проверку" : IsTyping ? "типизацию свай" : "подбор армирования";
+            Errors = (ResultIsStale ? "Данные изменены. " : "") + $"Выполните {action} перед экспортом";
+            return;
+        }
+        if (ExportTypes)
+        {
+            await SaveText(new FilePickerSaveOptions
+            {
+                Title = "Типы и зоны свай (CSV)", SuggestedFileName = Safe(project.Title) + ".types.csv", DefaultExtension = "csv",
+                FileTypeChoices = [new FilePickerFileType("CSV (Excel)") { Patterns = ["*.csv"] }],
+            }, () => TypingCsv(typing!), csv: true);
+        }
+        else
+        {
+            await SaveText(new FilePickerSaveOptions
+            {
+                Title = "Эпюра армирования для Revit (JSON)", SuggestedFileName = Safe(project.Title) + ".reinforcement.json", DefaultExtension = "json",
+                FileTypeChoices = [new FilePickerFileType("Эпюра армирования") { Patterns = ["*.reinforcement.json", "*.json"] }],
+            }, () => RevitExport.Json(result!));
+        }
     }
 
     [RelayCommand]
@@ -1255,26 +1351,51 @@ public partial class ProfileViewModel : ObservableObject
         catch (Exception ex) { Errors = "Не удалось сохранить протокол: " + ex.Message; }
     }
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanRun))]
     async Task SaveProject()
     {
-        if (drafts.Count > 0) { Errors = PendingMessage; return; }
+        if (BlockPendingEdits()) return;
         if (project.Source is null) { Errors = "Нет данных для сохранения"; return; }
-        if (main.TryBuild(out _, quiet: true) is { } section) project.Section = section;
+        if (main.TryBuild(out var sectionErrors, quiet: true) is not { } section)
+        {
+            Status = "Проект не сохранён";
+            Errors = "Сечение: " + string.Join("; ", sectionErrors);
+            return;
+        }
         var errors = new List<string>();
-        if (!ReadSettings(errors)) { Errors = string.Join("; ", errors); return; }
-        if (Storage?.Invoke() is not { } storage) return;
-        var file = await storage.SaveFilePickerAsync(new FilePickerSaveOptions
+        if (!ReadSettings(errors)) { Status = "Проект не сохранён"; Errors = string.Join("; ", errors); return; }
+        project.Section = section;
+        if (IsWall) project.Settings.PanelWidthM = section.Wall.WidthMm / 1000;
+        await SaveText(new FilePickerSaveOptions
         {
             Title = "Сохранить эпюру", SuggestedFileName = Safe(project.Title) + ".profile.json", DefaultExtension = "json",
             FileTypeChoices = [new FilePickerFileType("Эпюра (усилия PLAXIS и настройки)") { Patterns = ["*.profile.json", "*.json"] }],
-        });
-        if (file is null) return;
-        await using var stream = await file.OpenWriteAsync();
-        if (stream.CanSeek) stream.SetLength(0);
-        await using var writer = new StreamWriter(stream);
-        await writer.WriteAsync(project.Serialize());
-        Status = $"Сохранено: {file.Name}";
+        }, project.Serialize);
+    }
+
+    async Task SaveText(FilePickerSaveOptions options, Func<string> serialize, bool csv = false)
+    {
+        try
+        {
+            if (Storage?.Invoke() is not { } storage) return;
+            // Freeze the validated data before opening a modal picker. Only CSV needs a BOM for Excel.
+            string text = serialize();
+            var file = await storage.SaveFilePickerAsync(options);
+            if (file is null) return;
+            await using (var stream = await file.OpenWriteAsync())
+            {
+                if (stream.CanSeek) stream.SetLength(0);
+                await using var writer = new StreamWriter(stream, new System.Text.UTF8Encoding(csv));
+                await writer.WriteAsync(text);
+            }
+            Errors = "";
+            Status = $"Сохранено: {file.Name}";
+        }
+        catch (Exception ex)
+        {
+            Status = "Файл не сохранён";
+            Errors = "Не удалось сохранить файл: " + ex.Message;
+        }
     }
 
     [RelayCommand] void Cancel() => cancel?.Cancel();
@@ -1311,7 +1432,7 @@ public partial class ProfileViewModel : ObservableObject
     async Task<bool> SceneReady()
     {
         if (project.Source is null) { Errors = "Загрузите усилия PLAXIS"; return false; }
-        if (drafts.Count > 0) { Errors = PendingMessage; return false; }
+        if (BlockPendingEdits()) return false;
         RefreshForces();
         if (forces is null) return false;
         if (HasResult && ResultIsStale) { Errors = "Данные изменены — выполните расчёт перед открытием 3D"; return false; }

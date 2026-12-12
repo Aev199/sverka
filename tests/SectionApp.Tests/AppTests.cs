@@ -565,7 +565,7 @@ public class AppTests
             Assert.Contains("типов", p.Summary);
             Assert.NotNull(p.StationSketch);
             Assert.Contains("Тип 1", p.StationText);
-            Assert.Equal("Сохранить таблицу…", p.ExportText);
+            Assert.Equal("Сохранить CSV…", p.ExportText);
             Assert.True(p.HasTyping);
             Assert.False(p.ShowSettings);
             Assert.True(p.Typing!.Curve.Count >= 2);

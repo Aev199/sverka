@@ -166,9 +166,9 @@ public static class RequiredReinforcement
         var gov = rows.Where(x => x.Utilization is double k && double.IsFinite(k)
                 && (x.CheckId != "member_stability" || x.IsFailure)).MaxBy(x => x.Utilization);
         // Requested checks that could not be evaluated never contribute a successful verdict.
-        var open = rows.FirstOrDefault(x => x.Status is "indeterminate" or "engineering_review"
-            || x.Status == "not_evaluated" && !x.Reason.EndsWith("not_requested")
-            || x.Utilization is double k && !double.IsFinite(k));
+        var open = rows.FirstOrDefault(x => x.IsIncomplete &&
+            !(x.Status == "not_evaluated" && x.Reason.EndsWith("not_requested", StringComparison.Ordinal)))
+            ?? rows.FirstOrDefault(x => x.IsReview);
         if (rows.Any(x => x.IsFailure) || gov?.Utilization > 1)
             return new("exceeded", gov?.Utilization, gov, open is null ? null : $"Не завершена проверка: {open.Title}");
         if (open?.Status == "engineering_review")
