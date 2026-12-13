@@ -1102,9 +1102,17 @@ public partial class ProfileViewModel : ObservableObject
         }
     }
 
+    // A user can fix the scenario or phase selection after loading, but not an empty source.
+    static void RequireForceNodes(PlaxisExport source)
+    {
+        if (source.Data?.Any(series => series?.Nodes is { Count: > 0 }) != true)
+            throw new InvalidDataException("В выгрузке PLAXIS нет узлов с усилиями.");
+    }
+
     bool Adopt(PlaxisExport export, string origin = "JSON")
     {
         if (BlockPendingEdits()) return false;
+        RequireForceNodes(export);
         project.UseSource(export);
         // The task follows the model: a 3D group of piles — typing, otherwise the required reinforcement.
         int piles = export.Objects.Select(o => o.Pile).Distinct().Count();
@@ -1121,6 +1129,7 @@ public partial class ProfileViewModel : ObservableObject
     {
         if (IsBusy || BlockPendingEdits()) return;
         if (p.Source is null) throw new InvalidDataException("В проекте нет выгрузки PLAXIS");
+        RequireForceNodes(p.Source);
         confirmationInput = null;
         project = p;
         main.Load(p.Section);
