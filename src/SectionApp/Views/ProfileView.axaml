@@ -325,8 +325,12 @@
                           Command="{Binding ToggleLockCommand}" ToolTip.Tip="Закреплённый тип не меняется при автоматической сборке" />
                 </Grid>
               </Border>
-              <Grid DockPanel.Dock="Right" Width="230" RowDefinitions="Auto,*" Margin="8">
-                <Image Source="{Binding StationSketch}" Height="170" Stretch="Uniform" />
+              <Grid DockPanel.Dock="Right" Width="{Binding $parent[DockPanel].Bounds.Height}" MinWidth="156" MaxWidth="230" Margin="8">
+                <Grid.RowDefinitions>
+                  <RowDefinition Height="3*" MaxHeight="170" />
+                  <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+                <Image Source="{Binding StationSketch}" Stretch="Uniform" ToolTip.Tip="{Binding StationText}" />
                 <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
                   <TextBlock Text="{Binding StationText}" FontSize="11" TextWrapping="Wrap" />
                 </ScrollViewer>

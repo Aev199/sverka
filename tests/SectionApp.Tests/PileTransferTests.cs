@@ -54,6 +54,12 @@ public class PileTransferTests
             Assert.True(p.HasTyping, p.Errors);
             Assert.Equal(4, p.Types.Count);
             var plan = window.GetVisualDescendants().OfType<PilePlan>().Single();
+            // On a short screen the complete sketch must fit beside the same-height pile plan.
+            var sketch = window.GetVisualDescendants().OfType<Image>().Single(i => i.IsEffectivelyVisible && i.Source == p.StationSketch);
+            Assert.InRange(sketch.Bounds.Height, 1, plan.Bounds.Height);
+            var card = sketch.GetVisualAncestors().OfType<DockPanel>().First();
+            var bottom = sketch.TranslatePoint(new Point(0, sketch.Bounds.Height), card)!.Value.Y;
+            Assert.InRange(bottom, 1, card.Bounds.Height);
             var move = window.GetVisualDescendants().OfType<Button>().Single(b => b.Command == p.MovePilesCommand);
             var quick = window.GetVisualDescendants().OfType<ListBox>().Single(b => AutomationProperties.GetName(b) == "Целевой тип");
             var extra = window.GetVisualDescendants().OfType<ComboBox>().Single(b => AutomationProperties.GetName(b) == "Другие целевые типы");
