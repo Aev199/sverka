@@ -298,7 +298,6 @@
             <StackPanel Grid.ColumnSpan="3" IsVisible="{Binding IsCheck}" VerticalAlignment="Center" Spacing="6">
               <TextBlock Text="Проверка заданных каркасов" FontWeight="SemiBold" />
               <TextBlock Text="Состав типов меняется на плане или в таблице «Сваи». Арматура — в таблице «Армирование типа»." TextWrapping="Wrap" />
-              <Button Content="Проверить все типы" Command="{Binding CalculateCommand}" HorizontalAlignment="Left" />
             </StackPanel>
           </Grid>
         </Border>

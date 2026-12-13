@@ -53,6 +53,9 @@ public class PileTransferTests
             Dispatcher.UIThread.RunJobs();
             Assert.True(p.HasTyping, p.Errors);
             Assert.Equal(4, p.Types.Count);
+            var calculate = Assert.Single(window.GetVisualDescendants().OfType<Button>(),
+                b => b.IsEffectivelyVisible && b.Command == p.CalculateCommand);
+            Assert.Equal("Проверить все типы", calculate.Content);
             var plan = window.GetVisualDescendants().OfType<PilePlan>().Single();
             // On a short screen the complete sketch must fit beside the same-height pile plan.
             var sketch = window.GetVisualDescendants().OfType<Image>().Single(i => i.IsEffectivelyVisible && i.Source == p.StationSketch);

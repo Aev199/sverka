@@ -267,7 +267,7 @@ public partial class ProfileViewModel : ObservableObject
     [ObservableProperty] string excavationText = "";
     [ObservableProperty] bool alignPileHeads = true;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(IsWall), nameof(Is3D), nameof(ShowPileSpacing), nameof(RightHeader),
-        nameof(ExportText), nameof(HasTyping), nameof(HasNoTyping))] int scenarioIndex;
+        nameof(ExportText), nameof(HasTyping), nameof(HasNoTyping), nameof(CalculateText))] int scenarioIndex;
     public ProfileScenario Scenario => (ProfileScenario)ScenarioIndex;
     public bool Is3D => Scenario == ProfileScenario.Piles3D;
     public bool ShowPileSpacing => Scenario == ProfileScenario.RetainingPiles;
@@ -281,7 +281,8 @@ public partial class ProfileViewModel : ObservableObject
     [ObservableProperty, NotifyPropertyChangedFor(nameof(TypeCountStatus), nameof(RegroupText))] string typeCount = "3";
     public string TypeCountStatus => $"Сейчас: {Types.Count} · запрошено: {TypeCount}";
     public string RegroupText => int.TryParse(TypeCount, out int count) && count >= 1 ? $"Пересобрать: {count}" : "Пересобрать типы";
-    public string CalculateText => IsTyping && Types.Count > 0 ? "Пересчитать текущие типы" : "Рассчитать";
+    public string CalculateText => IsCheck && HasTyping ? "Проверить все типы"
+        : IsTyping && Types.Count > 0 ? "Пересчитать текущие типы" : "Рассчитать";
 
     public ObservableCollection<TypeRowViewModel> Types { get; } = [];
     public ObservableCollection<PileRowViewModel> PileRows { get; } = [];
@@ -1299,6 +1300,7 @@ public partial class ProfileViewModel : ObservableObject
         shownKey = null; SelectedCageZone = null; CageZones.Clear(); ClearDrafts();
         StationSketch = null; StationText = ""; ShowSettings = true;
         OnPropertyChanged(nameof(Typing)); OnPropertyChanged(nameof(HasTyping)); OnPropertyChanged(nameof(HasNoTyping));
+        OnPropertyChanged(nameof(CalculateText));
     }
 
     [RelayCommand(CanExecute = nameof(CanRun))]
