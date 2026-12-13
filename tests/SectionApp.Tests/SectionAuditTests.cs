@@ -17,6 +17,77 @@ using Xunit;
 public class SectionAuditTests
 {
     [AvaloniaFact]
+    public async Task OpeningForeignJsonKeepsTheCheckedSectionAndReportAvailable()
+    {
+        var vm = new MainViewModel { AutoCalc = false, Title = "Секция 17" };
+        var w = new MainWindow { Width = 1093, Height = 614, DataContext = vm };
+        var path = Path.Combine(Path.GetTempPath(), $"section-{Guid.NewGuid():N}.json");
+        try
+        {
+            w.Show();
+            await vm.CheckCommand.ExecuteAsync(null);
+            Assert.True(vm.HasResult, vm.InputErrors);
+            var loads = vm.Loads.ToArray();
+            var rows = vm.SummaryRows.ToArray();
+            var picker = DispatchProxy.Create<IStorageProvider, ProfileRevisionTests.OpenDialog>();
+            await File.WriteAllTextAsync(path, "{}");
+            using var file = await w.StorageProvider.TryGetFileFromPathAsync(path);
+            Assert.NotNull(file);
+            ((ProfileRevisionTests.OpenDialog)picker).Files = [file];
+            vm.Storage = () => picker;
+            var buttons = w.GetVisualDescendants().OfType<Button>();
+            var open = buttons.Single(b => b.Command == vm.OpenCommand);
+            var report = buttons.Single(b => b.Command == vm.ExportReportCommand);
+            async Task Open(string json)
+            {
+                await File.WriteAllTextAsync(path, json);
+                Assert.True(open.IsEffectivelyVisible && open.Focus());
+                w.KeyPressQwerty(PhysicalKey.Space, RawInputModifiers.None);
+                w.KeyReleaseQwerty(PhysicalKey.Space, RawInputModifiers.None);
+                await vm.OpenCommand.ExecutionTask!;
+                Dispatcher.UIThread.RunJobs();
+            }
+            void Unchanged()
+            {
+                Assert.True(vm.IsCustom && vm.Title == "Секция 17", $"{vm.StatusText}: {vm.Title}, {vm.Loads.Count} сочетаний");
+                Assert.Equal(loads, vm.Loads.ToArray());
+                Assert.Equal(rows, vm.SummaryRows.ToArray());
+                Assert.True(vm.HasResult && !vm.ResultIsStale && report.IsEffectivelyEnabled);
+                Assert.Contains("*.section.json", vm.StatusText);
+                Assert.Contains(w.GetVisualDescendants().OfType<TextBlock>(), t => t.IsEffectivelyVisible && t.Text == vm.StatusText);
+            }
+            var root = new DirectoryInfo(AppContext.BaseDirectory);
+            while (root is not null && !Directory.Exists(Path.Combine(root.FullName, "examples", "profile")))
+                root = root.Parent;
+            string Example(string name) => File.ReadAllText(Path.Combine(root!.FullName, "examples", "profile", name));
+            await Open(Example("svg-demo.plaxis.json"));
+            Unchanged();
+            vm.OpenRecentCommand.Execute(new RecentFile(path));
+            Unchanged();
+            await Open(Example("svg-demo.reinforcement.json"));
+            Unchanged();
+            await Open("{}");
+            Unchanged();
+
+            // Older files can omit fields filled by the section reader.
+            foreach (var key in new[] { "Version", "Kind", "Loads" })
+            {
+                var json = System.Text.Json.Nodes.JsonNode.Parse(Example("bns-800.section.json"))!.AsObject();
+                Assert.True(json.Remove(key));
+                json["Title"] = key;
+                await Open(json.ToJsonString());
+                Assert.True(vm.IsPile && vm.Title == key, vm.StatusText);
+            }
+            await Open(Example("svg-600.section.json"));
+            Assert.True(vm.IsWall && !vm.HasResult);
+            Assert.NotEmpty(vm.Loads);
+            await Open(Example("tavr-700.section.json"));
+            Assert.True(vm.IsCustom && vm.Title != "Секция 17");
+        }
+        finally { w.Close(); File.Delete(path); }
+    }
+
+    [AvaloniaFact]
     public void ForcePasteSeparatesNumericIdsAndRejectsWholeInvalidBatch()
     {
         var vm = new MainViewModel { AutoCalc = false };

@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Globalization;
+using System.Text.Json;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
@@ -88,8 +89,7 @@ public partial class MainViewModel : ObservableObject, INotifyDataErrorInfo
         if (file is null) return;
         try
         {
-            Load(ProjectStore.Deserialize(File.ReadAllText(file.Path)));
-            ProfileMode = false;
+            if (!OpenSectionFile(File.ReadAllText(file.Path))) return;
             session?.Remember(file.Path);
             RefreshRecent();
             StatusText = $"Открыт {file.Name}";
@@ -1147,6 +1147,23 @@ public partial class MainViewModel : ObservableObject, INotifyDataErrorInfo
     static readonly FilePickerFileType ProjectType = new("Проект сечения") { Patterns = ["*.section.json", "*.json"] };
     static readonly FilePickerFileType WordType = new("Документ Word") { Patterns = ["*.docx"] };
 
+    bool OpenSectionFile(string json)
+    {
+        // Unknown JSON fields are ignored by the section reader. A PLAXIS export would
+        // otherwise replace the current work with a default pile and no combinations.
+        using var doc = JsonDocument.Parse(json);
+        var root = doc.RootElement;
+        if (root.ValueKind != JsonValueKind.Object || !root.EnumerateObject().Any(field =>
+            field.Value.ValueKind == JsonValueKind.Object && field.Name is "Pile" or "Wall" or "Custom"))
+        {
+            StatusText = "Не проект сечения. Выберите *.section.json";
+            return false;
+        }
+        Load(ProjectStore.Deserialize(json));
+        ProfileMode = false;
+        return true;
+    }
+
     [RelayCommand]
     void New()
     {
@@ -1169,8 +1186,7 @@ public partial class MainViewModel : ObservableObject, INotifyDataErrorInfo
         {
             await using var stream = await files[0].OpenReadAsync();
             using var reader = new StreamReader(stream);
-            Load(ProjectStore.Deserialize(await reader.ReadToEndAsync()));
-            ProfileMode = false;
+            if (!OpenSectionFile(await reader.ReadToEndAsync())) return;
             if (files[0].TryGetLocalPath() is { } path) { session?.Remember(path); RefreshRecent(); }
             StatusText = $"Открыт {files[0].Name}";
         }
