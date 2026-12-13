@@ -1221,7 +1221,7 @@ public partial class MainViewModel : ObservableObject, INotifyDataErrorInfo
             Title = "Сохранить отчёт", SuggestedFileName = "Отчёт — " + Safe(result.Project.Title) + ".docx", DefaultExtension = "docx", FileTypeChoices = [WordType],
             SuggestedStartLocation = await StartFolder(storage),
         });
-        if (file is null) return;
+        if (file is null) { StatusText = "Сохранение отчёта отменено"; return; }
         if (!Current()) { StatusText = "Отчёт не сохранён: изменились исходные данные или расчёт."; return; }
 
         string temp = Path.Combine(Path.GetTempPath(), $"section-{Guid.NewGuid():N}.docx");

@@ -1,9 +1,11 @@
+using System.Reflection;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
+using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using SectionApp.Controls;
@@ -180,6 +182,50 @@ public class SectionAuditTests
             Assert.True(report.IsEffectivelyEnabled); // ExportReport recalculates stale, valid inputs.
         }
         finally { w.Close(); }
+    }
+
+    [AvaloniaFact]
+    public async Task CancellingSecondWordExportReplacesPreviousSuccessAndKeepsResult()
+    {
+        var vm = new MainViewModel { AutoCalc = false };
+        var w = new MainWindow { Width = 1093, Height = 614, DataContext = vm };
+        var path = Path.GetTempFileName();
+        try
+        {
+            w.Show();
+            await vm.CheckCommand.ExecuteAsync(null);
+            Assert.True(vm.HasResult, vm.InputErrors);
+            var rows = vm.SummaryRows.ToArray();
+            Assert.NotEmpty(rows);
+            var picker = DispatchProxy.Create<IStorageProvider, ProfileEditingTests.SaveDialog>();
+            vm.Storage = () => picker;
+            using var file = await w.StorageProvider.TryGetFileFromPathAsync(path);
+            Assert.NotNull(file);
+            var report = w.GetVisualDescendants().OfType<Button>().Single(b => b.Command == vm.ExportReportCommand);
+
+            async Task Export(IStorageFile? choice)
+            {
+                ((ProfileEditingTests.SaveDialog)picker).Choice = choice;
+                Assert.True(report.IsEffectivelyEnabled && report.Focus());
+                w.KeyPressQwerty(PhysicalKey.Space, RawInputModifiers.None);
+                w.KeyReleaseQwerty(PhysicalKey.Space, RawInputModifiers.None);
+                await vm.ExportReportCommand.ExecutionTask!.WaitAsync(TimeSpan.FromSeconds(20));
+                w.UpdateLayout();
+            }
+
+            await Export(file);
+            Assert.Equal($"Отчёт сохранён: {file.Name}", vm.StatusText);
+            var data = File.ReadAllBytes(path);
+            Assert.NotEmpty(data);
+            await Export(null);
+            Assert.Equal("Сохранение отчёта отменено", vm.StatusText);
+            Assert.Contains(w.GetVisualDescendants().OfType<TextBlock>(), t => t.IsEffectivelyVisible && t.Text == vm.StatusText);
+            Assert.Equal(data, File.ReadAllBytes(path));
+            Assert.Equal(rows, vm.SummaryRows.ToArray());
+            Assert.True(vm.HasResult && !vm.ResultIsStale && !vm.HasInputErrors);
+            Assert.True(report.IsEffectivelyEnabled);
+        }
+        finally { w.Close(); File.Delete(path); }
     }
 
     [AvaloniaFact]
