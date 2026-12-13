@@ -1393,7 +1393,7 @@ public partial class ProfileViewModel : ObservableObject
             // Freeze the validated data before opening a modal picker. Only CSV needs a BOM for Excel.
             string text = serialize();
             var file = await storage.SaveFilePickerAsync(options);
-            if (file is null) return;
+            if (file is null) { Status = "Сохранение отменено"; return; }
             await using (var stream = await file.OpenWriteAsync())
             {
                 if (stream.CanSeek) stream.SetLength(0);

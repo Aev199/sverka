@@ -1,8 +1,10 @@
+using System.Reflection;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
+using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using SectionApp.Controls;
@@ -148,6 +150,47 @@ public class ProfileEditingTests
             Assert.Empty(p.CageZones);
         }
         finally { window.Close(); }
+    }
+
+    // Only the native save dialog is substituted. The first choice writes an actual file.
+    public class SaveDialog : DispatchProxy
+    {
+        public IStorageFile? Choice { get; set; }
+        protected override object Invoke(MethodInfo? method, object?[]? args) =>
+            method?.Name == nameof(IStorageProvider.SaveFilePickerAsync)
+                ? Task.FromResult(Choice) : throw new NotSupportedException(method?.Name);
+    }
+
+    [AvaloniaFact]
+    public async Task CancellingSecondCsvExportReplacesPreviousSuccessAndKeepsSelection()
+    {
+        var (window, _, p) = Open();
+        var path = Path.GetTempFileName();
+        try
+        {
+            await p.CalculateCommand.ExecuteAsync(null);
+            Assert.True(p.HasTyping, p.Errors);
+            p.SelectedPiles = [0, 1];
+            var result = p.Typing;
+            var picker = DispatchProxy.Create<IStorageProvider, SaveDialog>();
+            p.Storage = () => picker;
+            using var file = await window.StorageProvider.TryGetFileFromPathAsync(path);
+            ((SaveDialog)picker).Choice = file;
+            await p.ExportRevitCommand.ExecuteAsync(null);
+            Assert.Equal($"Сохранено: {Path.GetFileName(path)}", p.Status);
+            var data = File.ReadAllBytes(path);
+            Assert.NotEmpty(data);
+
+            ((SaveDialog)picker).Choice = null;
+            await p.ExportRevitCommand.ExecuteAsync(null);
+            Assert.Equal("Сохранение отменено", p.Status);
+            Assert.Empty(p.Errors);
+            Assert.Equal(data, File.ReadAllBytes(path));
+            Assert.Same(result, p.Typing);
+            Assert.Equal(new[] { 0, 1 }, p.SelectedPiles);
+            Assert.True(p.Confirmed);
+        }
+        finally { window.Close(); File.Delete(path); }
     }
 
     [AvaloniaFact]
