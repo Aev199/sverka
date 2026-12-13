@@ -10,6 +10,9 @@ using SectionApp.ViewModels;
 using SectionApp.Views;
 using Xunit;
 
+// Headless windows share the dispatcher, focused window and mutable typing defaults.
+// Running UI test classes concurrently can send modal keystrokes to another test.
+[assembly: CollectionBehavior(DisableTestParallelization = true)]
 [assembly: AvaloniaTestApplication(typeof(TestApp))]
 
 public static class TestApp

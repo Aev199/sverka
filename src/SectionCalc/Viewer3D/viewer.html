@@ -8,19 +8,29 @@
   :root { --text: #263640; --muted: #526675; --line: #dfe5e8; --accent: #245db8; --bad: #bd2727; }
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; font: 13px/1.4 "Segoe UI", Inter, Arial, sans-serif; color: var(--text); background: #f4f6f7; }
-  #app { display: grid; grid-template-columns: clamp(220px, 21vw, 270px) minmax(0, 1fr) auto; grid-template-rows: 100%; height: 100%; }
+  #app { display: grid; grid-template-columns: clamp(240px, 21vw, 270px) minmax(0, 1fr); grid-template-rows: 100%; height: 100%; }
+  @media (min-width: 601px) {
+    #app.has-plot { grid-template-columns: min(48vw, clamp(340px, 30vw, 450px)) minmax(0, 1fr); }
+  }
   #panel { padding: 14px; overflow: auto; background: #fff; border-right: 1px solid var(--line); }
   #panel, #detail { overflow-wrap: anywhere; }
   #panel h1 { font-size: 15px; margin: 0 0 2px; }
-  #panel h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 16px 0 6px; }
+  #panel h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 12px 0 4px; }
   .muted { color: var(--muted); }
-  .choice label { display: block; padding: 3px 0; cursor: pointer; }
+  .choice { display: grid; grid-template-columns: max-content minmax(0, 1fr); column-gap: 12px; margin-bottom: 10px; }
+  .choice label { display: flex; align-items: center; gap: 4px; padding: 5px 0; cursor: pointer; }
+  .choice input { margin: 0; }
+  #finder { display: grid; grid-template-columns: minmax(0, 1fr); gap: 3px 10px; }
+  #finder > * { min-width: 0; }
+  #typeControls[hidden] + div, #finder > :last-child { grid-column: 1 / -1; }
   .row { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
   label[for=scale] { flex: none; }
   input, select, button { font: inherit; color: inherit; accent-color: var(--accent); }
   select, input[type=range], input[type=search] { width: 100%; min-width: 0; margin: 3px 0; }
   button, select, input[type=search] { background: #fff; border: 1px solid #84939d; border-radius: 5px; padding: 5px 7px; }
   button, summary { cursor: pointer; color: var(--accent); }
+  #options { margin-top: 10px; border-top: 1px solid var(--line); }
+  summary { padding: 8px 0; }
   :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .legend button { display: inline-flex; align-items: center; gap: 5px; margin: 2px 5px 3px 0; }
   .legend button[aria-pressed=true], button:hover { background: #e9f1ff; border-color: var(--accent); }
@@ -32,27 +42,27 @@
   #tip { position: fixed; pointer-events: none; background: #fff; border: 1px solid var(--line); border-radius: 4px;
          padding: 5px 8px; font-size: 12px; box-shadow: 0 2px 8px rgba(0,0,0,.08); display: none;
          white-space: pre-line; width: max-content; max-width: calc(100% - 12px); overflow-wrap: anywhere; }
-  #detail { width: clamp(340px, 30vw, 450px); background: #fff; border-left: 1px solid var(--line); padding: 12px 14px; overflow: auto; }
-  #detail h2 { margin: 0 0 2px; font-size: 15px; }
-  #close { float: right; font-size: 18px; line-height: 1; }
-  #station { margin-top: 10px; }
-  #values { white-space: pre-line; font-variant-numeric: tabular-nums; }
+  #detail { position: relative; margin-top: 10px; border-top: 1px solid var(--line); padding-top: 12px; }
+  #detail #dname { margin: 0 36px 10px 0; font-size: 14px; letter-spacing: normal; text-transform: none; color: var(--text); }
+  #close { position: absolute; right: 0; top: 7px; font-size: 18px; line-height: 1; }
+  #values { white-space: pre-line; font-variant-numeric: tabular-nums; margin: 4px 0; }
+  #dinfo { font-size: 12px; }
+  #plot summary { font-weight: 600; }
   #chart:not([hidden]) { display: block; width: min(100%, 420px); height: auto; margin: 6px auto; }
   #zones { overflow-x: auto; }
   #zones table { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 8px; }
   #zones td, #zones th { border-bottom: 1px solid var(--line); padding: 4px 2px; text-align: left; overflow-wrap: normal; }
   .bad { color: var(--bad); }
-  @media (max-width: 1020px) {
-    #app { grid-template-columns: 220px minmax(0, 1fr); }
-    #app.has-detail { grid-template-rows: 54% 46%; }
-    #panel { grid-row: 1 / -1; }
-    #detail { width: auto; border: 0; border-top: 1px solid var(--line); }
-  }
   @media (max-width: 600px) {
-    #app, #app.has-detail { grid-template-columns: minmax(0, 1fr); grid-template-rows: 44% auto auto; overflow: auto; }
+    #app { grid-template-columns: minmax(0, 1fr); grid-template-rows: 44% minmax(0, 1fr); }
     #view { grid-row: 1; }
-    #detail { grid-row: 2; overflow: visible; }
-    #panel { grid-row: 3; overflow: visible; }
+    #panel { border: 0; border-top: 1px solid var(--line); padding: 10px 14px; }
+    #finder { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
+    .choice { grid-template-columns: 2fr 3fr; column-gap: 10px; }
+    #panel h2 { margin-top: 8px; }
+    #options { display: flex; flex-wrap: wrap; column-gap: 20px; }
+    #options details[open] { width: 100%; }
+    #chart:not([hidden]) { width: min(100%, clamp(250px, 41vh, 420px)); }
   }
 </style>
 </head>
@@ -61,47 +71,61 @@
   <div id="panel">
     <h1 id="title"></h1>
     <div id="section" class="muted"></div>
-    <div id="scene-note" class="hint"></div>
-    <div class="hint">В HTML-файле есть данные модели, не только изображение.</div>
     <h2>Эпюра на сваях</h2>
     <div class="choice" id="quantity"></div>
-    <div class="row"><label for="scale" class="muted">Масштаб</label><input type="range" id="scale" min="0.2" max="4" step="0.1" value="1"></div>
-    <h2>Показать</h2>
-    <div id="typeControls">
-      <label for="typeFilter">Тип свай</label>
-      <select id="typeFilter"></select>
-      <div class="legend" id="legend"></div>
+    <div id="finder">
+      <div id="typeControls">
+        <label for="typeFilter">Тип свай</label>
+        <select id="typeFilter"></select>
+      </div>
+      <div>
+        <label for="pileSearch">Поиск по имени сваи</label>
+        <input id="pileSearch" type="search">
+      </div>
+      <div>
+        <label for="pileSelect">Свая</label> <span id="count" class="muted" role="status"></span>
+        <select id="pileSelect" aria-controls="detail"></select>
+      </div>
     </div>
-    <label for="pileSearch">Поиск по имени сваи</label>
-    <input id="pileSearch" type="search">
-    <label for="pileSelect">Свая</label> <span id="count" class="muted" role="status"></span>
-    <select id="pileSelect" aria-controls="detail"></select>
-    <label class="row"><input type="checkbox" id="overlay" checked> <span id="overlayLabel">наложить несущую способность</span></label>
-    <label class="row"><input type="checkbox" id="labels" checked> подписи свай</label>
-    <label class="row"><input type="checkbox" id="solid"> объём свай (иначе — ось)</label>
-    <details class="hint">
-      <summary>Как управлять сценой</summary>
-      <div class="hint">Левая кнопка — вращение, правая — сдвиг, колесо — масштаб.<br>Щелчок по свае — её эпюра материалов и зоны.<br>
-        С клавиатуры выберите сваю в списке, перейдите к отметке клавишей Tab и меняйте её стрелками. Esc закрывает карточку.<br>
-        Наведение на эпюру — значения на этой отметке: усилия, требуемое и принятое армирование, несущая способность.<br>
-        Эпюры развёрнуты к наблюдателю. N: сжатие — влево (минус), растяжение — вправо.<br>
-        Несущая способность (эпюра материалов) — зелёная линия по зонам каркаса типа: Mult и Qult при наименее выгодном N зоны,
-        Nult сжатия и растяжения, As принятая; красные точки — усилие больше неё.</div>
-    </details>
+    <div id="detail" role="region" aria-labelledby="dname" hidden>
+      <h2 id="dname"></h2>
+      <div id="station">
+        <label for="level">Отметка</label> <strong id="elevation"></strong>
+        <input type="range" id="level" min="0" step="1">
+        <div id="values" role="status"></div>
+      </div>
+      <button id="close" aria-label="Закрыть карточку сваи" title="Закрыть (Esc)">×</button>
+      <div id="dinfo" class="muted"></div>
+      <details id="plot">
+        <summary>Эпюра и зоны каркаса</summary>
+        <canvas id="chart" width="840" height="1000" aria-labelledby="dname dinfo"></canvas>
+        <div id="zones" role="region" aria-label="Зоны каркаса"></div>
+      </details>
+    </div>
+    <div id="options">
+      <details id="display">
+        <summary>Отображение</summary>
+        <div class="row"><label for="scale" class="muted">Масштаб</label><input type="range" id="scale" min="0.2" max="4" step="0.1" value="1"></div>
+        <label class="row"><input type="checkbox" id="overlay" checked> <span id="overlayLabel">наложить несущую способность</span></label>
+        <label class="row"><input type="checkbox" id="labels" checked> подписи свай</label>
+        <label class="row"><input type="checkbox" id="solid"> объём свай (иначе — ось)</label>
+        <div class="legend" id="legend" role="group" aria-label="Типы свай"></div>
+      </details>
+      <details>
+        <summary>Как управлять сценой</summary>
+        <div class="hint">Левая кнопка — вращение, правая — сдвиг, колесо — масштаб.<br>Щелчок по свае открывает карточку с отметкой и значениями.<br>
+          С клавиатуры выберите сваю в списке, перейдите к отметке клавишей Tab и меняйте её стрелками. Esc закрывает карточку.<br>
+          Подробная эпюра раскрывается под значениями. Масштаб эпюр, подписи и легенда — в разделе «Отображение».<br>
+          Наведение на эпюру — значения на этой отметке: усилия, требуемое и принятое армирование, несущая способность.<br>
+          Эпюры развёрнуты к наблюдателю. N: сжатие — влево (минус), растяжение — вправо.<br>
+          Несущая способность (эпюра материалов) — зелёная линия по зонам каркаса типа: Mult и Qult при наименее выгодном N зоны,
+          Nult сжатия и растяжения, As принятая; красные точки — усилие больше неё.</div>
+      </details>
+    </div>
+    <div id="scene-note" class="hint"></div>
+    <div class="hint">В HTML-файле есть данные модели, не только изображение.</div>
   </div>
   <div id="view"><button id="fit">Вписать модель</button></div>
-  <div id="detail" role="region" aria-labelledby="dname" hidden>
-    <button id="close" aria-label="Закрыть карточку сваи" title="Закрыть (Esc)">×</button>
-    <h2 id="dname"></h2>
-    <div id="dinfo" class="muted"></div>
-    <div id="station">
-      <label for="level">Отметка</label> <strong id="elevation"></strong>
-      <input type="range" id="level" min="0" step="1">
-      <div id="values" role="status"></div>
-    </div>
-    <canvas id="chart" width="840" height="1000" aria-labelledby="dname dinfo"></canvas>
-    <div id="zones" role="region" aria-label="Зоны каркаса"></div>
-  </div>
 </div>
 <div id="tip"></div>
 <script>/*THREE*/</script>
@@ -281,10 +305,19 @@ document.getElementById('scale').oninput = rebuild;
 document.getElementById('overlay').onchange = rebuild;
 let selected = null;
 const app = document.getElementById('app'), detail = document.getElementById('detail');
+const plot = document.getElementById('plot'), plotSummary = plot.querySelector('summary');
+if (!typed) plotSummary.textContent = 'Эпюра по длине сваи';
+// Only an explicit request for the chart widens the panel. Picking a pile keeps the camera still.
+plot.ontoggle = () => {
+  app.classList.toggle('has-plot', plot.open);
+  resize();
+  if (plot.open) (matchMedia('(max-width: 600px)').matches ? plot : detail).scrollIntoView({ block: 'start' });
+};
 const search = document.getElementById('pileSearch'), picker = document.getElementById('pileSelect');
 const level = document.getElementById('level');
 const filter = document.getElementById('typeFilter');
 document.getElementById('typeControls').hidden = !typed;
+document.getElementById('legend').hidden = !typed;
 filter.innerHTML = '<option value="">все сваи</option>' + DATA.types.map(t => `<option value="${t.number}">тип Т${t.number} (${t.members.length})</option>`).join('');
 filter.onchange = applyFilter;
 search.oninput = applyFilter;
@@ -318,7 +351,7 @@ function applyFilter(ev) {
   document.getElementById('count').textContent = `(${options.length - 1} из ${piles.length})`;
   picker.replaceChildren(...options);
   if (selected && !selected.shown) closeDetail(ev?.currentTarget ?? filter);
-  else if (ev && autoFit) fitScene();
+  if (ev && autoFit) fitScene();
   if (selected) picker.value = String(selected.mesh.userData.index);
   restoreMarker();
 }
@@ -507,8 +540,7 @@ function closeDetail(focusTarget = picker) {
   picker.value = '';
   for (const id of ['dname', 'dinfo', 'values', 'elevation', 'zones']) document.getElementById(id).textContent = '';
   detail.hidden = true;
-  app.classList.remove('has-detail');
-  resize();
+  plot.open = false;
   focusTarget.focus();
 }
 document.getElementById('close').onclick = () => closeDetail();
@@ -530,15 +562,13 @@ function showDetail(p) {
   level.max = Math.max(0, levels.length - 1);
   level.value = level.max;
   level.disabled = levels.length < 2;
-  if (detail.hidden) {
-    detail.hidden = false;
-    app.classList.add('has-detail');
-    resize();
-  }
-  detail.scrollTop = 0;
-  if (matchMedia('(max-width: 600px)').matches) app.scrollTop = 0;
+  detail.hidden = false;
   updateLevel();
   drawDetail(p);
+  // Keep the selector and station together if the panel was scrolled or the card is partly off-screen.
+  const panel = document.getElementById('panel').getBoundingClientRect();
+  if (picker.getBoundingClientRect().top < panel.top || plotSummary.getBoundingClientRect().bottom > panel.bottom)
+    document.getElementById('finder').scrollIntoView({ block: 'start' });
 }
 function drawDetail(p) {
   const d = p.data, q = quantity;

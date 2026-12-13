@@ -99,6 +99,90 @@ public class SectionAuditTests
     }
 
     [AvaloniaFact]
+    public void DisclosuresDoNotChangeWhichChecksRunOrHowTheyStart()
+    {
+        var vm = new MainViewModel { AutoCalc = false };
+        var w = new MainWindow { Width = 1093, Height = 614, DataContext = vm };
+        w.Show();
+        try
+        {
+            Dispatcher.UIThread.RunJobs();
+            var element = w.FindControl<Group>("ElementOptions")!;
+            var cracks = w.FindControl<Group>("CrackOptions")!;
+            Assert.False(element.IsExpanded);
+            Assert.False(cracks.IsExpanded);
+            var shear = w.GetVisualDescendants().OfType<Group>().Single(g => Equals(g.Header, "ПАРАМЕТРЫ ПРОВЕРКИ Q"));
+            Assert.False(shear.IsEffectivelyVisible);
+            void Toggle(Group group)
+            {
+                var title = group.GetVisualDescendants().OfType<ToggleButton>().First(t => Equals(t.Content, group.Header));
+                bool open = group.IsExpanded;
+                Assert.True(title.Focus());
+                w.KeyPressQwerty(PhysicalKey.Space, RawInputModifiers.None);
+                w.KeyReleaseQwerty(PhysicalKey.Space, RawInputModifiers.None);
+                Dispatcher.UIThread.RunJobs();
+                Assert.NotEqual(open, group.IsExpanded);
+            }
+
+            Toggle(element);
+            Toggle(cracks);
+            Assert.False(vm.ShearCheck);
+            Assert.False(vm.AutoCalc);
+            vm.ShearCheck = vm.ShearConfirmed = true;
+            vm.AutoCalc = true;
+            string pitch = vm.ShearPitch;
+            Dispatcher.UIThread.RunJobs();
+            Toggle(shear);
+            Assert.True(vm.ShearCheck);
+            Assert.True(vm.AutoCalc);
+            Toggle(shear);
+            Assert.True(vm.ShearCheck);
+            Assert.True(vm.AutoCalc);
+            Assert.True(vm.ShearConfirmed);
+            Assert.Equal(pitch, vm.ShearPitch);
+        }
+        finally { vm.AutoCalc = false; w.Close(); }
+    }
+
+    [AvaloniaFact]
+    public async Task CompactVerdictIsIndependentOfSketchAndNeverShowsStaleSuccess()
+    {
+        var vm = new MainViewModel { AutoCalc = false };
+        var w = new MainWindow { Width = 1093, Height = 614, DataContext = vm };
+        w.Show();
+        try
+        {
+            Dispatcher.UIThread.RunJobs();
+            IEnumerable<T> Visible<T>() where T : Control => w.GetVisualDescendants().OfType<T>().Where(c => c.IsEffectivelyVisible);
+            var run = Visible<Button>().Single(b => b.Command == vm.CheckCommand);
+            var report = Visible<Button>().Single(b => b.Command == vm.ExportReportCommand);
+            Assert.True(run.Focus());
+            w.KeyPressQwerty(PhysicalKey.Space, RawInputModifiers.None);
+            w.KeyReleaseQwerty(PhysicalKey.Space, RawInputModifiers.None);
+            await vm.CheckCommand.ExecutionTask!;
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(vm.VerdictOk, vm.InputErrors);
+            Assert.False(w.FindControl<ScrollViewer>("SketchPane")!.IsVisible);
+            Assert.Contains(Visible<Border>(), b => b.Classes.Contains("verdict") && b.Classes.Contains("ok"));
+            Assert.Contains(Visible<TextBlock>(), t => t.Text == vm.GoverningText && t.Text.Contains("Не применять для выдачи КЖ"));
+            Assert.True(report.IsEffectivelyEnabled);
+
+            vm.CustomWidth = "bad";
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(report.IsEffectivelyEnabled);
+            Assert.Contains(Visible<TextBlock>(), t => t.Text == vm.InputErrors && t.Text.Contains("введите число"));
+            Assert.DoesNotContain(Visible<Border>(), b => b.Classes.Contains("verdict") && b.Classes.Contains("ok"));
+            vm.CustomWidth = "425";
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(vm.ResultIsStale);
+            Assert.Contains(Visible<TextBlock>(), t => t.Text?.Contains("Результат устарел") == true);
+            Assert.DoesNotContain(Visible<Border>(), b => b.Classes.Contains("verdict") && b.Classes.Contains("ok"));
+            Assert.True(report.IsEffectivelyEnabled); // ExportReport recalculates stale, valid inputs.
+        }
+        finally { w.Close(); }
+    }
+
+    [AvaloniaFact]
     public async Task EnterOnFreshConfirmationChoosesTheSafeAction()
     {
         var owner = new Window();

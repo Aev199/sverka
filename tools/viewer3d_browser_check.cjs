@@ -15,6 +15,26 @@ async function check(page, file) {
   await page.setViewportSize({ width: 1180, height: 720 });
   await page.goto(pathToFileURL(file).href);
   await page.waitForFunction(() => window.viewerReady);
+  const sizes = [[390, 350], [720, 440], [1180, 500]];
+  const scenes = new Map();
+  const resize = async width => {
+    await page.setViewportSize({ width, height: 720 });
+    await page.waitForFunction(() => view.clientWidth === renderer.domElement.clientWidth &&
+      view.clientHeight === renderer.domElement.clientHeight);
+  };
+  for (const [width] of sizes) {
+    await resize(width);
+    // Check before interacting: Playwright would otherwise scroll hidden controls into view.
+    for (const id of ['pileSearch', 'pileSelect', 'fit']) {
+      assert.ok(await by(id).evaluate(el => {
+        const r = el.getBoundingClientRect();
+        return r.width > 0 && r.height > 0 && r.left >= 0 && r.top >= 0 &&
+          r.right <= innerWidth && r.bottom <= innerHeight &&
+          document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === el;
+      }), `${id} outside the initial viewport at ${width}px`);
+    }
+    scenes.set(width, await page.locator('#view canvas').boundingBox());
+  }
   const dot = await page.evaluate(() => {
     const rect = renderer.domElement.getBoundingClientRect();
     const pile = piles[0], v = pile.mesh.position.clone().project(camera);
@@ -22,7 +42,7 @@ async function check(page, file) {
       y: rect.top + (1 - v.y) * rect.height / 2, stations: pile.data.stations.length };
   });
   assert.equal(await by('pileSelect').locator('option').count(), 5);
-  assert.equal(await page.getByRole('slider', { name: 'Масштаб' }).count(), 1);
+  assert.ok(await by('scale').isHidden() && await by('legend').isHidden());
   assert.match(await by('scene-note').textContent(), /не запускает расчёт/);
   assert.match(await by('panel').textContent(), /данные модели/);
   await page.mouse.move(dot.x, dot.y);
@@ -31,16 +51,18 @@ async function check(page, file) {
   assert.ok((await by('dname').innerText()).includes(dot.name));
   assert.equal(await by('pileSelect').inputValue(), '0');
 
-  for (const [width, minWidth] of [[1180, 500], [720, 440], [390, 350]]) {
-    await page.setViewportSize({ width, height: 720 });
-    await page.waitForFunction(() => Math.abs(view.clientWidth - renderer.domElement.clientWidth) <= 1);
+  for (const [width, minWidth] of sizes) {
+    await resize(width);
     const canvas = await page.locator('#view canvas').boundingBox(), card = await by('detail').boundingBox();
+    assert.deepEqual(canvas, scenes.get(width), 'Selecting a pile must not resize the scene');
     assert.ok(canvas.width >= minWidth && canvas.height >= 300, JSON.stringify(canvas));
     assert.ok(card && card.x + card.width <= width && card.y < 720);
-    assert.ok(await page.evaluate(() => [document.documentElement, document.getElementById('detail')]
+    assert.ok(await page.evaluate(() => [document.documentElement, document.getElementById('panel'), document.getElementById('detail')]
       .every(el => el.scrollWidth <= el.clientWidth + 1)));
   }
-  await page.setViewportSize({ width: 1180, height: 720 });
+  assert.ok(await by('chart').isHidden());
+  await by('display').locator('summary').click();
+  assert.equal(await page.getByRole('slider', { name: 'Масштаб' }).count(), 1);
   if (dot.type) {
     const filter = page.getByRole('combobox', { name: 'Тип свай' });
     assert.equal(dot.type, 3);
@@ -69,7 +91,7 @@ async function check(page, file) {
   await page.keyboard.press('ArrowDown');
   assert.ok(await by('detail').isVisible());
   assert.ok((await by('dname').innerText()).includes(dot.name));
-  for (let i = 0; i < 10 && await focus() !== 'level'; ++i) await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
   assert.equal(await focus(), 'level');
   const level = page.getByRole('slider', { name: 'Отметка' });
   assert.equal(Number(await level.inputValue()), dot.stations - 1);
@@ -88,14 +110,21 @@ async function check(page, file) {
   await by('solid').check();
   assert.equal(await level.inputValue(), '0');
   assert.match(await by('dinfo').innerText(), /N, кН/);
+  await by('plot').locator('summary').press('Enter');
+  await page.waitForSelector('#app.has-plot');
+  assert.ok(await by('chart').isVisible());
+  if (dot.type) assert.ok(await by('zones').locator('table').isVisible());
+  assert.equal(await level.inputValue(), '0');
   await by('fit').click();
   assert.ok(await page.evaluate(() => piles.filter(p => p.shown).every(p => [p.data.tip, p.data.head].every(z => {
     const v = at(p.data.x, p.data.y, z).project(camera);
     return Math.abs(v.x) < 1 && Math.abs(v.y) < 1 && Math.abs(v.z) < 1;
   }))));
   await page.keyboard.press('Escape');
+  await page.waitForSelector('#app:not(.has-plot)');
   assert.ok(await by('detail').isHidden());
   assert.equal(await focus(), 'pileSelect');
+  assert.deepEqual(await page.locator('#view canvas').boundingBox(), scenes.get(1180));
   await page.keyboard.press('ArrowDown');
   await search.fill('нет такой сваи');
   assert.ok(await by('detail').isHidden() && await by('pileSelect').isDisabled());
