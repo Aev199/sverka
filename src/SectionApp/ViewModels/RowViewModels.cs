@@ -52,8 +52,8 @@ public partial class LoadRowViewModel : ObservableObject
     public static LoadRowViewModel From(LoadRow l, MainViewModel owner)
     {
         var row = new LoadRowViewModel(owner) { loading = true };
-        row.Name = l.Name; row.N = S(l.N); row.Mx = S(l.Mx); row.My = S(l.My); row.Q = S(l.Q);
-        row.LoadFactor = S(l.LoadFactor); row.SustainedShare = S(l.SustainedShare);
+        row.Name = l.Name; row.N = InputText(l.N); row.Mx = InputText(l.Mx); row.My = InputText(l.My); row.Q = InputText(l.Q);
+        row.LoadFactor = InputText(l.LoadFactor); row.SustainedShare = InputText(l.SustainedShare);
         row.ShortTerm = l.ShortTerm; row.Seismic = l.Seismic; row.Special = l.Special && !l.Seismic;
         row.loading = false;
         return row;
@@ -80,7 +80,8 @@ public partial class LoadRowViewModel : ObservableObject
         (Mx, My) = (My, Mx);
     }
 
-    static string S(double v) => v.ToString("0.###", Ru);
+    // Editable cells are parsed back for both calculation and saving, not just displayed.
+    internal static string InputText(double value) => value.ToString("R", Ru);
 }
 
 /// <summary>One vertex of a polygon outline (arbitrary section), mm.</summary>

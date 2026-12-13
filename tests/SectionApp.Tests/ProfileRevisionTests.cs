@@ -37,6 +37,79 @@ public class ProfileRevisionTests
     }
 
     [AvaloniaFact]
+    public async Task ProfileShowsTheSameShearSettingsAsTheSectionAndCalculation()
+    {
+        var p = Example(out var vm);
+        var w = new MainWindow { Width = 1093, Height = 614, DataContext = vm };
+        w.Show();
+        try
+        {
+            var controls = w.GetVisualDescendants();
+            Button ButtonFor(System.Windows.Input.ICommand command) => controls.OfType<Button>().Single(b => b.Command == command);
+            CheckBox Box(string label, object model) => controls.OfType<CheckBox>()
+                .Single(b => b.DataContext == model && Equals(b.Content, label));
+            void Press(Button button)
+            {
+                button.BringIntoView();
+                Dispatcher.UIThread.RunJobs();
+                Assert.True(button.IsEffectivelyVisible && button.Focus(), button.Content?.ToString());
+                w.KeyPressQwerty(PhysicalKey.Space, RawInputModifiers.None);
+                w.KeyReleaseQwerty(PhysicalKey.Space, RawInputModifiers.None);
+                Dispatcher.UIThread.RunJobs();
+            }
+            void Enter(string label, string value)
+            {
+                var field = controls.OfType<TextBox>().Single(t => t.IsEffectivelyVisible && AutomationProperties.GetName(t) == label);
+                field.BringIntoView();
+                Assert.True(field.Focus());
+                field.SelectAll();
+                w.KeyTextInput(value);
+                Dispatcher.UIThread.RunJobs();
+            }
+
+            const string confirm = "Конструктивные требования выполнены";
+            Press(ButtonFor(vm.ShowSectionCommand));
+            var section = Box("Проверять поперечную силу Q", vm);
+            Press(section);
+            Press(Box(confirm, vm));
+            Enter("Шаг, мм", "175");
+            Enter("Рабочих ветвей", "6");
+            Assert.True(vm.ShearCheck && vm.ShearConfirmed);
+            Press(ButtonFor(vm.ShowProfileCommand));
+            p.Confirm();
+            Press(ButtonFor(p.CalculateCommand));
+            await p.CalculateCommand.ExecutionTask!;
+            Assert.True(p.HasResult, p.Errors);
+            var used = p.Result!.Project.Section.Conditions;
+            Assert.True(used.ShearCheck && used.ShearModelConfirmed);
+            Assert.Equal(175, used.ShearPitchMm);
+            Assert.Equal(6, used.StirrupLegs);
+            var profile = Box("Поперечная арматура (Q)", p);
+            Assert.True(profile.IsChecked, $"Проверка Q: расчёт {used.ShearCheck}, флажок {profile.IsChecked}");
+            Assert.True(Box(confirm, p).IsChecked);
+            Assert.Contains(controls.OfType<TextBlock>(), t => t.IsEffectivelyVisible && t.Text?.Contains("Шаг 175 мм, ветвей 6") == true);
+
+            Press(Box(confirm, p));
+            Assert.False(vm.ShearConfirmed);
+            Assert.True(p.ResultIsStale);
+            Press(ButtonFor(vm.ShowSectionCommand));
+            Assert.False(Box(confirm, vm).IsChecked);
+            Enter("Шаг, мм", "185");
+            Enter("b, мм — ширина (вдоль стены)", "1825");
+            Press(ButtonFor(vm.ShowProfileCommand));
+            Assert.False(p.Confirmed);
+            Assert.False(Box(confirm, p).IsChecked);
+            Assert.Contains(controls.OfType<TextBlock>(), t => t.IsEffectivelyVisible && t.Text?.Contains("Шаг 185 мм, ветвей 6") == true);
+            Press(ButtonFor(vm.ShowSectionCommand));
+            Press(section);
+            Press(ButtonFor(vm.ShowProfileCommand));
+            Assert.False(profile.IsChecked);
+            Assert.False(Box(confirm, p).IsEffectivelyVisible);
+        }
+        finally { w.Close(); }
+    }
+
+    [AvaloniaFact]
     public async Task WidthChangeRequiresAnotherConfirmationAndDoesNotAcceptOldDialog()
     {
         var p = Example(out var vm);
@@ -96,6 +169,180 @@ public class ProfileRevisionTests
         protected override object Invoke(MethodInfo? method, object?[]? args) =>
             method?.Name == nameof(IStorageProvider.OpenFilePickerAsync)
                 ? Task.FromResult(Files) : throw new NotSupportedException(method?.Name);
+    }
+
+    [AvaloniaFact]
+    public async Task ProtocolCapturesTheVisibleImportFailureWithoutLosingTheCheckedProfile()
+    {
+        var p = Example(out var vm);
+        var w = new MainWindow { DataContext = vm, Width = 1093, Height = 614 };
+        var input = Path.GetTempFileName();
+        var path = Path.GetTempFileName();
+        try
+        {
+            w.Show();
+            async Task Press(CommunityToolkit.Mvvm.Input.IAsyncRelayCommand command)
+            {
+                var button = w.GetVisualDescendants().OfType<Button>().Single(b => b.Command == command);
+                Assert.True(button.IsEffectivelyVisible && button.Focus());
+                w.KeyPressQwerty(PhysicalKey.Space, RawInputModifiers.None);
+                w.KeyReleaseQwerty(PhysicalKey.Space, RawInputModifiers.None);
+                await command.ExecutionTask!;
+                Dispatcher.UIThread.RunJobs();
+            }
+            p.Confirm();
+            await Press(p.CalculateCommand);
+            Assert.True(p.HasResult, p.Errors);
+            var result = p.Result;
+            var original = p.ProjectJson();
+            var empty = ProfileProject.Deserialize(original).Source!;
+            empty.Data.Clear();
+            await File.WriteAllTextAsync(input, JsonSerializer.Serialize(empty));
+            using var source = await w.StorageProvider.TryGetFileFromPathAsync(input);
+            Assert.NotNull(source);
+            var open = DispatchProxy.Create<IStorageProvider, OpenDialog>();
+            ((OpenDialog)open).Files = [source];
+            p.Storage = () => open;
+            p.EditSourceCommand.Execute(null);
+            await Press(p.OpenExportCommand);
+            var error = p.Errors;
+            Assert.Contains("нет узлов с усилиями", error);
+            Assert.Contains(w.GetVisualDescendants().OfType<TextBlock>(), t => t.IsEffectivelyVisible && t.Text == error);
+
+            using var file = await w.StorageProvider.TryGetFileFromPathAsync(path);
+            Assert.NotNull(file);
+            var save = DispatchProxy.Create<IStorageProvider, ProfileEditingTests.SaveDialog>();
+            ((ProfileEditingTests.SaveDialog)save).Choice = file;
+            p.Storage = () => save;
+            await Press(p.SaveProtocolCommand);
+            var data = File.ReadAllBytes(path);
+            using var doc = JsonDocument.Parse(data);
+            var protocol = doc.RootElement.GetProperty("Protocol");
+            Assert.Equal("Файл не открыт", protocol.GetProperty("Status").GetString());
+            Assert.Equal(error, protocol.GetProperty("Errors").GetString());
+            Assert.True(protocol.GetProperty("HasResult").GetBoolean());
+            Assert.False(protocol.GetProperty("ResultIsStale").GetBoolean());
+            Assert.Equal(original, ProfileProject.Deserialize(File.ReadAllText(path)).Serialize());
+            Assert.Equal(error, p.Errors);
+            Assert.Contains("Сохранён протокол", p.Status);
+
+            ((ProfileEditingTests.SaveDialog)save).Choice = null;
+            await Press(p.SaveProtocolCommand);
+            Assert.Equal("Сохранение протокола отменено", p.Status);
+            Assert.Equal(error, p.Errors);
+            Assert.Equal(data, File.ReadAllBytes(path));
+            Assert.Equal(original, p.ProjectJson());
+            Assert.Same(result, p.Result);
+            Assert.True(p.Confirmed && !p.ResultIsStale);
+
+            p.Storage = () => throw new IOException("Диалог недоступен");
+            await Press(p.SaveProtocolCommand);
+            Assert.Equal(error, p.Errors);
+            Assert.Contains("Диалог недоступен", p.Status);
+            Assert.Contains(w.GetVisualDescendants().OfType<TextBlock>(), t => t.IsEffectivelyVisible && t.Text == p.Status);
+            Assert.Equal(data, File.ReadAllBytes(path));
+            p.Storage = () => save;
+            ((ProfileEditingTests.SaveDialog)save).Choice = file;
+            await Press(p.SaveProtocolCommand);
+            Assert.Contains("Сохранён протокол", p.Status);
+            using var retry = JsonDocument.Parse(File.ReadAllBytes(path));
+            Assert.Equal(error, retry.RootElement.GetProperty("Protocol").GetProperty("Errors").GetString());
+
+            // A changed profile needs a fresh snapshot, not the preceding import error.
+            p.StationStep = "2";
+            Assert.Empty(p.Errors);
+            await Press(p.SaveProtocolCommand);
+            using var changed = JsonDocument.Parse(File.ReadAllBytes(path));
+            var updated = changed.RootElement.GetProperty("Protocol");
+            Assert.Equal("", updated.GetProperty("Errors").GetString());
+            Assert.True(updated.GetProperty("ResultIsStale").GetBoolean());
+            Assert.Equal(2, ProfileProject.Deserialize(File.ReadAllText(path)).Settings.StationStepM);
+        }
+        finally { w.Close(); File.Delete(input); File.Delete(path); }
+    }
+
+    [AvaloniaTheory]
+    [InlineData("Plate", "СВГ")]
+    [InlineData("EmbeddedBeamRow", "БНС")]
+    public async Task ChangingSourceWithInvalidStepCannotShowThePreviousDiagramAsCurrent(string kind, string section)
+    {
+        var p = Example(out var vm);
+        var next = ProfileProject.Deserialize(p.ProjectJson()).Source!;
+        next.Info.Title = "Новая модель";
+        next.Objects[0].Kind = kind;
+        next.Objects[0].Name = kind + "_2";
+        next.Data[0].Nodes[^1][3] = 420;
+        var first = ProfileProject.Deserialize(p.ProjectJson()).Source!;
+        first.Mode = "envelope";
+        first.Columns = PlaxisExport.EnvelopeColumns.ToList();
+        first.Data[0].Nodes = [[5, 0, 0, 0, 0, 0, 0, 0], [5, -6, -150, 0, -25, 30, -5, 5]];
+        p.UseExport(first);
+        var w = new MainWindow { DataContext = vm, Width = 1093, Height = 614 };
+        var path = Path.GetTempFileName();
+        try
+        {
+            w.Show();
+            void Press(System.Windows.Input.ICommand command)
+            {
+                var button = w.GetVisualDescendants().OfType<Button>().Single(b => b.Command == command);
+                button.BringIntoView();
+                Dispatcher.UIThread.RunJobs();
+                Assert.True(button.IsEffectivelyVisible && button.Focus());
+                w.KeyPressQwerty(PhysicalKey.Space, RawInputModifiers.None);
+                w.KeyReleaseQwerty(PhysicalKey.Space, RawInputModifiers.None);
+                Dispatcher.UIThread.RunJobs();
+            }
+            void Step(string value)
+            {
+                var step = w.GetVisualDescendants().OfType<TextBox>().Single(t => AutomationProperties.GetName(t) == "Шаг сечений, м");
+                step.BringIntoView();
+                Assert.True(step.Focus());
+                step.SelectAll();
+                w.KeyTextInput(value);
+                Dispatcher.UIThread.RunJobs();
+            }
+            p.Confirm();
+            Press(p.CalculateCommand);
+            await p.CalculateCommand.ExecutionTask!;
+            Assert.True(p.HasResult, p.Errors);
+            var original = p.Chart;
+            Assert.NotNull(original);
+            var image = w.GetVisualDescendants().OfType<Image>().Single(i => i.IsEffectivelyVisible && i.Source == original);
+            Assert.NotEmpty(p.ZeroNText);
+            Assert.Contains("СВГ", p.SectionText);
+            Step("0");
+            Assert.True(p.ResultIsStale && image.Classes.Contains("stale"));
+            Assert.Same(original, image.Source);
+
+            await File.WriteAllTextAsync(path, JsonSerializer.Serialize(next));
+            using var file = await w.StorageProvider.TryGetFileFromPathAsync(path);
+            Assert.NotNull(file);
+            var open = DispatchProxy.Create<IStorageProvider, OpenDialog>();
+            ((OpenDialog)open).Files = [file];
+            p.Storage = () => open;
+            Press(p.EditSourceCommand);
+            Press(p.OpenExportCommand);
+            await p.OpenExportCommand.ExecutionTask!;
+            Dispatcher.UIThread.RunJobs();
+            Assert.Contains("Новая модель", p.SourceCaption);
+            Assert.Contains(w.GetVisualDescendants().OfType<TextBlock>(), t => t.IsEffectivelyVisible && t.Text == p.SourceCaption);
+            Assert.Contains("Шаг сечений", p.Errors);
+            Assert.False(p.Confirmed || p.HasResult || p.ResultIsStale);
+            Assert.True(image.Source is null, $"Источник: {p.SourceCaption}; прежний график: {image.Source == original}; "
+                + $"виден: {image.IsEffectivelyVisible}; устарел: {image.Classes.Contains("stale")}; {p.SectionText}; {p.ZeroNText}");
+            Assert.Empty(p.SectionText);
+            Assert.Empty(p.ZeroNText);
+
+            Step("3");
+            Assert.Empty(p.Errors);
+            Assert.NotNull(image.Source);
+            Assert.NotSame(original, image.Source);
+            Assert.Same(p.Chart, image.Source);
+            Assert.Contains(section, p.SectionText);
+            Assert.Contains("|M| ≤ 420", Assert.Single(p.Phases).Extremes);
+            Assert.False(p.Confirmed || p.HasResult);
+        }
+        finally { w.Close(); File.Delete(path); }
     }
 
     [AvaloniaFact]

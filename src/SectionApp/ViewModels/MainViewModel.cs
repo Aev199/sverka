@@ -333,7 +333,7 @@ public partial class MainViewModel : ObservableObject, INotifyDataErrorInfo
     string Common(Func<LoadRowViewModel, string> f)
     {
         var values = Loads.Select(l => TryNumber(f(l), out var v) ? v : double.NaN).Distinct().ToList();
-        return values.Count == 1 && double.IsFinite(values[0]) ? S(values[0]) : "";
+        return values.Count == 1 && double.IsFinite(values[0]) ? LoadRowViewModel.InputText(values[0]) : "";
     }
     /// <summary>The γf and kдл columns: shown when the rows differ or on demand.</summary>
     [ObservableProperty] bool showFactorColumns;

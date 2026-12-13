@@ -5,6 +5,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
+using Avalonia.Input.Platform;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -16,6 +17,70 @@ using Xunit;
 
 public class SectionAuditTests
 {
+    [AvaloniaFact]
+    public async Task PastedForcesAndFactorsKeepPrecisionThroughSavingAndOpening()
+    {
+        var vm = new MainViewModel { AutoCalc = false };
+        var w = new MainWindow { Width = 1093, Height = 614, DataContext = vm };
+        var path = Path.GetTempFileName();
+        try
+        {
+            w.Show();
+            vm.ClearLoadsCommand.Execute(null);
+            await w.Clipboard!.SetTextAsync("N\tMx\tMy\tQ\tγf\tkдл\n−1250,16667\t0,0004\t12.34567\t-0.0002\t1,15265\t0,66666667");
+            async Task Press(CommunityToolkit.Mvvm.Input.IAsyncRelayCommand command)
+            {
+                var button = w.GetVisualDescendants().OfType<Button>().Single(b => b.Command == command);
+                Assert.True(button.IsEffectivelyVisible && button.Focus());
+                w.KeyPressQwerty(PhysicalKey.Space, RawInputModifiers.None);
+                w.KeyReleaseQwerty(PhysicalKey.Space, RawInputModifiers.None);
+                await command.ExecutionTask!;
+                Dispatcher.UIThread.RunJobs();
+            }
+            void CheckValues(SectionProject project)
+            {
+                var row = Assert.Single(project.Loads);
+                Assert.Equal(new[] { -1250.16667, 0.0004, 12.34567, -0.0002, 1.15265, 0.66666667 },
+                    new[] { row.N, row.Mx, row.My, row.Q, row.LoadFactor, row.SustainedShare });
+            }
+
+            await Press(vm.PasteLoadsCommand);
+            Assert.Single(vm.Loads);
+            await Press(vm.CheckCommand);
+            Assert.True(vm.HasResult, vm.InputErrors);
+            CheckValues(vm.TryBuild(out _)!);
+            Assert.Equal("1,15265", vm.CommonLoadFactor);
+            Assert.Equal("0,66666667", vm.CommonSustained);
+
+            using var file = await w.StorageProvider.TryGetFileFromPathAsync(path);
+            Assert.NotNull(file);
+            var save = DispatchProxy.Create<IStorageProvider, ProfileEditingTests.SaveDialog>();
+            ((ProfileEditingTests.SaveDialog)save).Choice = file;
+            vm.Storage = () => save;
+            await Press(vm.SaveCommand);
+            CheckValues(ProjectStore.Load(path));
+            vm.ClearLoadsCommand.Execute(null);
+            var open = DispatchProxy.Create<IStorageProvider, ProfileRevisionTests.OpenDialog>();
+            ((ProfileRevisionTests.OpenDialog)open).Files = [file];
+            vm.Storage = () => open;
+            await Press(vm.OpenCommand);
+            CheckValues(vm.TryBuild(out _)!);
+
+            // These factors used to round to the same common values. Exponents are legal inputs.
+            await w.Clipboard.SetTextAsync("N\tMx\tMy\tQ\tγf\tkдл\n-1200\t-3,125e-7\t1.25E-08\t0\t1.15266\t0.66666668");
+            await Press(vm.PasteLoadsCommand);
+            Assert.True(vm.ShowFactorColumns);
+            Assert.Empty(vm.CommonLoadFactor);
+            Assert.Empty(vm.CommonSustained);
+            var rows = vm.TryBuild(out _)!.Loads;
+            Assert.Equal(new[] { 1.15265, 1.15266 }, rows.Select(row => row.LoadFactor));
+            Assert.Equal(new[] { 0.66666667, 0.66666668 }, rows.Select(row => row.SustainedShare));
+            Assert.Equal(-3.125e-7, rows[1].Mx);
+            Assert.Equal(1.25e-8, rows[1].My);
+        }
+        finally { w.Close(); File.Delete(path); }
+    }
+
     [AvaloniaFact]
     public async Task OpeningForeignJsonKeepsTheCheckedSectionAndReportAvailable()
     {

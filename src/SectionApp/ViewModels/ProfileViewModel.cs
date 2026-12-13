@@ -225,6 +225,14 @@ public partial class ProfileViewModel : ObservableObject
     public ProfileViewModel(MainViewModel main)
     {
         this.main = main;
+        // The section owns these values. Edits there and project loads bypass the profile setters.
+        main.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName is nameof(MainViewModel.ShearCheck) or nameof(MainViewModel.ShearConfirmed))
+                OnPropertyChanged(e);
+            else if (e.PropertyName is nameof(MainViewModel.ShearPitch) or nameof(MainViewModel.StirrupLegs))
+                OnPropertyChanged(nameof(ShearText));
+        };
         var settings = AppSettings.Load();
         pythonPath = settings.PlaxisPython ?? PlaxisBridge.FindPython().FirstOrDefault() ?? "";
         port = settings.PlaxisPort.ToString(CultureInfo.InvariantCulture);
@@ -350,15 +358,15 @@ public partial class ProfileViewModel : ObservableObject
     public bool ShearCheck
     {
         get => main.ShearCheck;
-        set { if (main.ShearCheck == value) return; main.ShearCheck = value; OnPropertyChanged(); Changed(); }
+        set { if (main.ShearCheck == value) return; main.ShearCheck = value; Changed(); }
     }
     /// <summary>Constructive requirements of the transverse bars confirmed: without it Q is not checked.</summary>
     public bool ShearConfirmed
     {
         get => main.ShearConfirmed;
-        set { if (main.ShearConfirmed == value) return; main.ShearConfirmed = value; OnPropertyChanged(); Changed(); }
+        set { if (main.ShearConfirmed == value) return; main.ShearConfirmed = value; Changed(); }
     }
-    public string ShearText => $"Шаг {main.ShearPitch} мм" + (IsWall ? $", ветвей {main.StirrupLegs}" : ", спираль") + " — задаётся в режиме «БНС · СВГ»";
+    public string ShearText => $"Шаг {main.ShearPitch} мм" + (IsWall ? $", ветвей {main.StirrupLegs}" : ", спираль") + " — задаётся в режиме «Сечение»";
     [ObservableProperty] string sectionText = "";
 
     // ---- state ----
@@ -1120,8 +1128,7 @@ public partial class ProfileViewModel : ObservableObject
         project.Settings.Confirmed = false;
         loading = true; ModeIndex = (int)project.Settings.Mode; loading = false;
         ShowSource(origin);
-        ClearResult();
-        RefreshForces();
+        ResetSourceResults();
         return true;
     }
 
@@ -1135,8 +1142,7 @@ public partial class ProfileViewModel : ObservableObject
         main.Load(p.Section);
         LoadSettings();
         ShowSource("JSON");
-        ClearResult();
-        RefreshForces();
+        ResetSourceResults();
     }
 
     void ShowSource(string origin)
@@ -1301,7 +1307,7 @@ public partial class ProfileViewModel : ObservableObject
         Draw();
     }
 
-    void ClearResult()
+    void ResetSourceResults()
     {
         result = null; HasResult = false; ResultIsStale = false; Stations.Clear(); Summary = ""; SelectedStation = null;
         typing = null; demands = null; sceneDemands = null; capacities = null; Types.Clear(); PileRows.Clear(); verified.Clear();
@@ -1310,6 +1316,16 @@ public partial class ProfileViewModel : ObservableObject
         StationSketch = null; StationText = ""; ShowSettings = true;
         OnPropertyChanged(nameof(Typing)); OnPropertyChanged(nameof(HasTyping)); OnPropertyChanged(nameof(HasNoTyping));
         OnPropertyChanged(nameof(CalculateText));
+
+        RefreshForces();
+        // A successful redraw updates the source key. Invalid inputs can stop the refresh
+        // early, leaving a different model's diagram and hints without a stale marker.
+        if (forcesKey is { } shown && !ReferenceEquals(shown.Source, project.Source))
+        {
+            forcesKey = null;
+            Chart = null;
+            ZeroNText = SectionText = "";
+        }
     }
 
     [RelayCommand(CanExecute = nameof(CanRun))]
@@ -1349,27 +1365,33 @@ public partial class ProfileViewModel : ObservableObject
     [RelayCommand]
     async Task SaveProtocol()
     {
-        RefreshForces();
-        if (Storage?.Invoke() is not { } storage) return;
-        var file = await storage.SaveFilePickerAsync(new FilePickerSaveOptions
-        {
-            Title = "Сохранить протокол", SuggestedFileName = Safe(project.Title) + ".protocol.json",
-            DefaultExtension = "json",
-        });
-        if (file is null) return;
         try
         {
+            if (Storage?.Invoke() is not { } storage) { Status = "Протокол не сохранён: выбор файла недоступен"; return; }
+            // Refresh the section and stale flag, but a valid previous profile must not
+            // erase the failed action the engineer is trying to document.
+            var visibleError = Errors;
+            RefreshForces();
+            if (!HasErrors) Errors = visibleError;
             var snapshot = System.Text.Json.Nodes.JsonNode.Parse(project.Serialize())!.AsObject();
             snapshot["Protocol"] = JsonSerializer.SerializeToNode(new
             {
                 Time = DateTimeOffset.Now, Status, Errors, Summary, HasResult, ResultIsStale, CageEditsPending
             });
-            await using var stream = await file.OpenWriteAsync();
-            if (stream.CanSeek) stream.SetLength(0);
-            await JsonSerializer.SerializeAsync(stream, snapshot);
+            var file = await storage.SaveFilePickerAsync(new FilePickerSaveOptions
+            {
+                Title = "Сохранить протокол", SuggestedFileName = Safe(project.Title) + ".protocol.json",
+                DefaultExtension = "json",
+            });
+            if (file is null) { Status = "Сохранение протокола отменено"; return; }
+            await using (var stream = await file.OpenWriteAsync())
+            {
+                if (stream.CanSeek) stream.SetLength(0);
+                await JsonSerializer.SerializeAsync(stream, snapshot);
+            }
             Status = $"Сохранён протокол: {file.Name}";
         }
-        catch (Exception ex) { Errors = "Не удалось сохранить протокол: " + ex.Message; }
+        catch (Exception ex) { Status = $"Протокол не сохранён: {ex.Message}"; }
     }
 
     [RelayCommand(CanExecute = nameof(CanRun))]
