@@ -250,15 +250,29 @@ public sealed class CagesView : Control
         if (Typing is null || Typing.Types.Count == 0) return;
         var types = Typing.Types;
         double zTop = types.Max(t => t.Head), zBottom = types.Min(t => t.Tip);
-        double top = Header + 6, bottom = Bounds.Height - Footer - 6;
+        // The table already gives lengths and steel. On short panels keep the plot and its scale legible.
+        bool compact = Bounds.Height < Header + Footer + 52;
+        double top = compact ? 26 : Header + 6, bottom = Bounds.Height - (compact ? 8 : Footer + 6);
+        if (bottom <= top) return;
         double Y(double z) => top + (zTop - z) / Math.Max(zTop - zBottom, 1e-6) * (bottom - top);
-        // Elevations.
-        double step = Nice((zTop - zBottom) / 8);
-        for (double z = Math.Ceiling(zBottom / step) * step; z <= zTop + 1e-9; z += step)
+        // Only place as many elevation labels as the actual drawing height allows.
+        void Tick(double z)
         {
             context.DrawLine(new Pen(Paint.Grid, 1), new Point(Axis - 4, Y(z)), new Point(Bounds.Width, Y(z)));
-            var ft = Paint.Format(z.ToString("0.#", Paint.Ru), 10.5, Paint.Muted);
+            var ft = Paint.Format(z.ToString("0.##", Paint.Ru), 10.5, Paint.Muted);
             context.DrawText(ft, new Point(Axis - 8 - ft.Width, Y(z) - ft.Height / 2));
+        }
+        int intervals = Math.Min(8, (int)((bottom - top) / 18));
+        if (intervals <= 2)
+        {
+            Tick(zTop);
+            if (intervals == 2) Tick((zTop + zBottom) / 2);
+            if (intervals > 0) Tick(zBottom);
+        }
+        else
+        {
+            double step = Nice((zTop - zBottom) / intervals);
+            for (double z = Math.Ceiling(zBottom / step) * step; z <= zTop + 1e-9; z += step) Tick(z);
         }
         double maxArea = types.SelectMany(t => t.Zones).Max(z => z.Bars.AreaMm2);
         for (int i = 0; i < types.Count; i++)
@@ -269,8 +283,13 @@ public sealed class CagesView : Control
             var color = Paint.TypeColor(t.Number);
             context.DrawEllipse(new SolidColorBrush(color), null, new Point(x + 12, 14), 6, 6);
             context.DrawText(Paint.Format($"Т{t.Number}" + (t.Locked ? " · закреплён" : ""), 12.5, Paint.Text, bold: true), new Point(x + 22, 5));
-            string length = t.MaxLength - t.MinLength < 0.05 ? $"L {t.MaxLength:0.0} м" : $"L {t.MinLength:0.0}–{t.MaxLength:0.0} м";
-            context.DrawText(Paint.Format($"{t.Members.Count} св. · {length}", 11, Paint.Muted), new Point(x + 8, 24));
+            if (!compact)
+            {
+                string length = t.MaxLength - t.MinLength < 0.05 ? $"L {t.MaxLength:0.0} м" : $"L {t.MinLength:0.0}–{t.MaxLength:0.0} м";
+                var subtitle = Paint.Format($"{t.Members.Count} св. · {length}", 11, Paint.Muted);
+                context.DrawText(subtitle.Width <= Column - 12 ? subtitle : Paint.Format(length, 11, Paint.Muted), new Point(x + 8, 24));
+                context.DrawText(Paint.Format($"{t.SteelKg / t.Members.Count:0} кг/св.", 11, Paint.Muted), new Point(x + 8, Bounds.Height - Footer + 4));
+            }
             // The pile body with the zones shaded by their area.
             double bx = x + 10, bw = 28;
             foreach (var z in t.Zones)
@@ -280,17 +299,19 @@ public sealed class CagesView : Control
                 context.DrawLine(new Pen(Brushes.White, 1.5), rect.TopLeft, rect.TopRight);
                 double mid = (rect.Top + rect.Bottom) / 2;
                 var bars = Paint.Format(z.Bars.ToString(), 11.5, Paint.Text, bold: true);
-                var rest = Paint.Format((z.SpiralMm is double d ? $"сп. Ø{d:0}  " : "") + (z.K is double k ? $"K {k.ToString("0.00", Paint.Ru)} {PileTyping.Short(z.Governing)}" : z.Governing is null ? "K …" : "K ?"),
-                    10, z.K is > 1 || (z.K is null && z.Governing is not null) ? Paint.Bad : Paint.Muted);
+                var ink = z.K is > 1 || (z.K is null && z.Governing is not null) ? Paint.Bad : Paint.Muted;
+                string ratio = z.K is double k ? $"K {k.ToString("0.00", Paint.Ru)}" : z.Governing is null ? "K …" : "K ?";
+                var rest = Paint.Format((z.SpiralMm is double d ? $"сп. Ø{d:0}  " : "") + ratio
+                    + (z.K is not null ? $" {PileTyping.Short(z.Governing)}" : ""), 10, ink);
+                if (rest.Width > Column - bw - 20) rest = Paint.Format(ratio, 10, ink);
                 if (rect.Height >= bars.Height + rest.Height)
                 {
                     context.DrawText(bars, new Point(bx + bw + 6, mid - bars.Height));
                     context.DrawText(rest, new Point(bx + bw + 6, mid));
                 }
-                else context.DrawText(bars, new Point(bx + bw + 6, mid - bars.Height / 2));
+                else if (rect.Height >= bars.Height) context.DrawText(bars, new Point(bx + bw + 6, mid - bars.Height / 2));
             }
             context.DrawRectangle(null, new Pen(new SolidColorBrush(color), 1.4), new Rect(bx, Y(t.Head), bw, Y(t.Tip) - Y(t.Head)));
-            context.DrawText(Paint.Format($"{t.SteelKg / t.Members.Count:0} кг/св.", 11, Paint.Muted), new Point(x + 8, Bounds.Height - Footer + 4));
         }
     }
 

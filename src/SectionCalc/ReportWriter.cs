@@ -19,6 +19,7 @@ public static class ReportWriter
 {
     const string Accent = "216897", Text = "263238", Muted = "616161", Header = "EDF1F2", Border = "C8D1D5";
     const string OkFill = "EAF3EB", OkText = "337C3B", BadFill = "FFEBEE", BadText = "D32F2F", WarnFill = "FFF4E5", WarnText = "8F5000";
+    const string Limitation = "Предварительный расчёт. Не применять для выдачи КЖ.";
     static readonly CultureInfo Ru = CultureInfo.GetCultureInfo("ru-RU");
     static readonly HashSet<string> Hidden = ["crack_formation", "sls_member_stability", "anchorage", "detailing"];
 
@@ -55,7 +56,7 @@ public static class ReportWriter
         body.Append(SummaryTable(result));
         body.Append(Para("Коэффициенты использования по сочетаниям:", "Lead"));
         body.Append(CombinationTable(result));
-        body.Append(Para("K — коэффициент использования, условие выполнено при K ≤ 1; «нет» — трещины не образуются; «—» — не проверялось.", "Note"));
+        body.Append(Para("K — коэффициент использования; «нет» — трещины не образуются; «—» — проверка не задана или K не требуется; «н/д» — нет полного результата.", "Note"));
 
         int chapter = 3;
         body.Append(Para($"{chapter++}. Расчёт по прочности", "Heading1"));
@@ -95,19 +96,34 @@ public static class ReportWriter
 
     public static string VerdictText(Verdict v) => v switch
     {
-        SectionCalc.Verdict.Passed => "Требования выполнены",
-        SectionCalc.Verdict.Failed => "Требования не выполнены",
-        SectionCalc.Verdict.Review => "Коэффициент использования на пределе",
+        SectionCalc.Verdict.Passed => "Запрошенные проверки пройдены",
+        SectionCalc.Verdict.Failed => "Есть непройденные проверки",
+        SectionCalc.Verdict.Review => "Требуется инженерная оценка",
         _ => "Расчёт выполнен не полностью",
     };
 
     static IEnumerable<string> Conclusion(CheckResult r)
     {
         string line = $"Вывод: {VerdictText(r.Verdict).ToLower(Ru)}.";
-        if (r.Governing is CheckRow g) line += $" Наибольший коэффициент использования K = {Utilization(g.Utilization)} — {Lower(g.Title)}, сочетание {g.Combination}.";
-        yield return line;
+        if (r.Governing is CheckRow g) line += $" Наибольший коэффициент использования K = {Utilization(g.Utilization)} — {Lower(g.Title)}"
+            + (g.Combination.Length > 0 ? $", сочетание {g.Combination}." : ".");
+        yield return line + " " + Limitation;
         var failed = r.Summary.Where(x => x.IsFailure).Select(x => Lower(x.Title)).ToList();
         if (failed.Count > 0) yield return "Не выполнено: " + string.Join("; ", failed) + ".";
+        foreach (var missing in MissingLines(r, compact: false)) yield return missing;
+    }
+
+    static IEnumerable<string> MissingLines(CheckResult r, bool compact)
+    {
+        // Group the two Q checks that share one cause. Preserve all affected combinations in Word.
+        foreach (var group in r.Missing.GroupBy(x => (
+            Check: x.CheckId is "shear_strip" or "shear_inclined" ? "Проверка Q" : x.Title, Status: StatusText(x))))
+        {
+            var names = group.Select(x => x.Combination).Distinct().ToList();
+            string cases = compact && names.Count > 3 ? string.Join(", ", names.Take(3)) + $" и ещё {names.Count - 3}"
+                : string.Join(", ", names);
+            yield return $"{group.Key.Check} ({cases}): {group.Key.Status}.";
+        }
     }
 
     static string Lower(string s) => s.Length == 0 ? s : char.ToLower(s[0], Ru) + s[1..];
@@ -249,18 +265,24 @@ public static class ReportWriter
         bool withEta = r.Rows.Any(x => x.CheckId == "normal_member_strength" && x.Utilization is not null);
         var order = r.Project.Loads.Select((l, i) => (l.Name.Trim(), i)).ToDictionary(x => x.Item1, x => x.i);
         int Order(CheckRow x) => order.TryGetValue(Source(r, x), out var i) ? i : -1;
-        return r.Rows.Where(x => x.Status != "not_evaluated" && !Hidden.Contains(x.CheckId) && !(withEta && x.CheckId == "normal_strength"))
+        return r.Rows.Where(x => !Hidden.Contains(x.CheckId) && !(withEta && x.CheckId == "normal_strength" && x.Priority == 0))
             .GroupBy(x => (x.CheckId, x.Combination))
-            .Select(g => g.OrderByDescending(x => x.IsFailure).ThenByDescending(x => x.Utilization ?? -1).First())
+            .Select(g => g.OrderByDescending(x => x.Priority).ThenByDescending(x => x.Utilization ?? -1).First())
             .OrderBy(Order).ToList();
     }
 
     /// <summary>Governing row per check; strength without η is omitted when the η check exists.</summary>
     public static IEnumerable<CheckRow> SummaryRows(CheckResult r) =>
-        r.Summary.Where(x => !(x.CheckId == "normal_strength" && r.Summary.Any(y => y.CheckId == "normal_member_strength" && y.Utilization is not null)));
+        r.Summary.Where(x => !(x.CheckId == "normal_strength" && x.Priority == 0 && r.Summary.Any(y => y.CheckId == "normal_member_strength" && y.Utilization is not null)));
 
-    public static string GoverningText(CheckResult r) => r.Governing is CheckRow g
-        ? $"Kmax = {Utilization(g.Utilization)}: {Lower(g.Title)}, сочетание {g.Combination}" : "";
+    public static string GoverningText(CheckResult r)
+    {
+        var lines = MissingLines(r, compact: true).ToList();
+        if (r.Governing is CheckRow g)
+            lines.Add($"Kmax = {Utilization(g.Utilization)}: {Lower(g.Title)}" + (g.Combination.Length > 0 ? $", сочетание {g.Combination}" : ""));
+        lines.Add(Limitation);
+        return string.Join("\n", lines);
+    }
 
     static string Source(CheckResult r, CheckRow x) => r.Cases.TryGetValue(x.CaseId, out var c) ? c.Source : x.CaseId;
 
@@ -281,17 +303,22 @@ public static class ReportWriter
     public static List<CombinationLine> Combinations(CheckResult r)
     {
         var rows = ByCombination(r);
-        string strength = rows.Any(x => x.CheckId == "normal_member_strength") ? "normal_member_strength" : "normal_strength";
         bool noCracks = r.Project.Conditions.CrackCategory == CrackCategory.NoCracks;
         var lines = new List<CombinationLine>();
         foreach (var l in r.Project.Loads)
         {
             string name = l.Name.Trim();
             var mine = rows.Where(x => Source(r, x) == name).ToList();
-            (string, bool) K(params string[] ids) => mine.Where(x => ids.Contains(x.CheckId)).Max(x => x.Utilization) is double u ? (F3(u), u > 1) : ("—", false);
-            (string, bool) Crack(string id) => mine.FirstOrDefault(x => x.CheckId == id) is { } row && row.Status != "not_evaluated"
-                ? Cracked(r, name) ? (Utilization(row.Utilization), row.Utilization > 1) : ("нет", false) : ("—", false);
-            var cells = new[] { K(strength), K("member_stability"), K("shear_strip", "shear_inclined", "inclined_moment"),
+            (string, bool) K(params string[] ids)
+            {
+                var checks = mine.Where(x => ids.Contains(x.CheckId)).ToList();
+                if (checks.Any(x => x.IsFailure && x.Utilization is null)) return ("не вып.", true);
+                if (checks.Any(x => x.IsIncomplete) && !checks.Any(x => x.IsFailure)) return ("н/д", false);
+                return checks.Max(x => x.Utilization) is double u ? (F3(u), u > 1) : ("—", false);
+            }
+            (string, bool) Crack(string id) => mine.Any(x => x.CheckId == id && x.Priority == 0) && Uncracked(r, name)
+                ? ("нет", false) : K(id);
+            var cells = new[] { K("normal_member_strength", "normal_strength"), K("member_stability"), K("shear_strip", "shear_inclined", "inclined_moment"),
                 noCracks ? K("no_cracks") : Crack("crack_width_long"), noCracks ? ("", false) : Crack("crack_width_short") };
             lines.Add(new CombinationLine(Engine.Combination(name, CombinationKind.Of(l)), cells.Select(x => x.Item1).ToList(), cells.Select(x => x.Item2).ToList()));
         }
@@ -325,7 +352,7 @@ public static class ReportWriter
         var t = NewTable(["Вариант", "As, мм²", "Определяющая проверка", "K", "Результат"], [26, 11, 37, 9, 17]);
         foreach (var o in s.Outcomes)
         {
-            string result = o.Error is not null ? "ошибка расчёта" : o == s.Best ? "принят" : VerdictShort(o.Verdict);
+            string result = o.Error is not null ? "ошибка расчёта" : o == s.Best ? "минимальный" : VerdictShort(o.Verdict);
             var cells = Row([o.Candidate.Description, F(o.Candidate.SteelAreaMm2, "0"), o.Governing?.Title ?? (o.Error ?? "—"), Utilization(o.Governing?.Utilization), result]);
             var (fill, color) = Colors(o.Verdict);
             Paint(cells.Elements<TableCell>().Last(), fill, color);
@@ -337,24 +364,33 @@ public static class ReportWriter
     static string VerdictShort(Verdict v) => v switch
     {
         SectionCalc.Verdict.Passed => "проходит", SectionCalc.Verdict.Failed => "не проходит",
-        SectionCalc.Verdict.Review => "на пределе", _ => "не определено",
+        SectionCalc.Verdict.Review => "нужна оценка", _ => "неполный расчёт",
     };
 
     /// <summary>K for display: a crack width of an uncracked section is shown as "—", not 0.</summary>
     public static string UtilizationText(CheckRow row, CheckResult result) =>
-        row.CheckId.StartsWith("crack_width") && !Cracked(result, row.CaseId) ? "—" : Utilization(row.Utilization);
+        row.CheckId.StartsWith("crack_width") && row.Priority == 0 && Uncracked(result, row.CaseId) ? "—" : Utilization(row.Utilization);
 
     public static string StatusText(CheckRow row, CheckResult? result = null) =>
-        row.Status == "not_evaluated" ? "не проверялось" + ReasonText(row.Reason)
-        : row.CheckId.StartsWith("crack_width") && result is not null && !Cracked(result, row.CaseId) ? "трещин нет"
+        row.IsIncomplete ? (row.Status switch { "not_evaluated" => "не проверялось", "not_applicable" => "неприменимо", _ => "не определено" }) + ReasonText(row.Reason)
+        : row.CheckId.StartsWith("crack_width") && row.Priority == 0 && result is not null && Uncracked(result, row.CaseId) ? "трещин нет"
         : Engine.StatusText.GetValueOrDefault(row.Status, row.Status);
 
-    static bool Cracked(CheckResult r, string caseId) => r.Rows.Any(x => x.CheckId == "crack_formation" && x.CaseId == caseId
-        && x.Details is { } d && d.TryGetProperty("cracked", out var c) && c.ValueKind == JsonValueKind.True);
+    static bool Uncracked(CheckResult r, string caseId) => r.Rows.Any(x => x.CheckId == "crack_formation" && x.CaseId == caseId
+        && x.Status == "calculated" && x.Details is { } d && d.TryGetProperty("cracked", out var c) && c.ValueKind == JsonValueKind.False);
 
     static string ReasonText(string reason) => reason switch
     {
-        var s when s.Contains("uls_fail") || s.Contains("member_strength_not_confirmed") => " (не обеспечена прочность)",
+        "circular_biaxial_moment_not_supported" => " (при двухосном изгибе или My ≠ 0 у круглой сваи)",
+        "spiral_equivalence_not_confirmed_or_incomplete" => " (не подтверждена или не задана модель спирали)",
+        "transverse_geometry_or_Q_missing" => " (нет данных о поперечной арматуре или Q)",
+        "confirm_anchorage_and_section_support_distance" => " (нет подтверждения анкеровки или расстояний до опор)",
+        "native_SLS_member_unstable" => " (потеря устойчивости при нормативных усилиях)",
+        "native_member_unstable" => " (потеря устойчивости)",
+        "native_member_actions_unavailable" => " (не получены усилия с учётом прогиба)",
+        "skipped_uls_fail" => " (не обеспечена прочность)",
+        "skipped_uls_indeterminate" or "member_strength_not_confirmed" => " (не подтверждена прочность)",
+        "missing_check_result" => " (ядро не вернуло результат)",
         _ => "",
     };
 
@@ -386,7 +422,7 @@ public static class ReportWriter
     static IEnumerable<OpenXmlElement> StrengthCalculation(CheckResult r)
     {
         var p = r.Project; var c = p.Conditions;
-        string strengthId = r.Rows.Any(x => x.CheckId == "normal_member_strength" && x.Utilization is not null) ? "normal_member_strength" : "normal_strength";
+        string strengthId = c.SecondOrder == SecondOrderMode.SectionOnly ? "normal_strength" : "normal_member_strength";
         var gov = Worst(r, strengthId);
         bool compressed = p.Loads.Any(l => l.N < 0);
 
@@ -562,6 +598,11 @@ public static class ReportWriter
             yield return Para("Расчёт не выполнялся: не обеспечена прочность.", "Normal");
             yield break;
         }
+        if (r.Missing.Any(x => x.CheckId is "sls_member_stability" or "crack_formation" or "crack_width_long" or "crack_width_short" or "no_cracks"))
+        {
+            yield return Para("Нет полного результата по трещиностойкости. См. пропущенные проверки в разделе 2.", "Normal");
+            yield break;
+        }
         // Governing: the largest width utilisation, or the largest M/Mcrc when nothing cracks.
         static double Mres(ServiceInfo s) => Math.Sqrt(s.Mx * s.Mx + s.My * s.My);
         var cracked = r.Service.Where(s => s.Crack is { } e && e.TryGetProperty("cracked", out var cr) && cr.ValueKind == JsonValueKind.True).ToList();
@@ -661,8 +702,8 @@ public static class ReportWriter
     static IEnumerable<string> StandardNotes(CheckResult r)
     {
         var p = r.Project;
-        if (p.Kind == SectionKind.Pile && p.Conditions.ShearCheck)
-            yield return "Расчёт круглого сечения на действие поперечной силы выполнен по приведённому прямоугольному сечению (b = 0,885D), один виток спирали учитывается как две ветви. Методика не регламентирована СП 63.";
+        if (p.Kind == SectionKind.Pile && r.Rows.Any(x => x.CheckId == "shear_inclined" && !x.IsIncomplete))
+            yield return "Для проверенных сочетаний расчёт круглого сечения на действие поперечной силы выполнен по приведённому прямоугольному сечению (b = 0,885D), один виток спирали учитывается как две ветви. Методика не регламентирована СП 63.";
         if (p.Conditions.CrackMethod == CrackMethod.Conservative
             && r.Service.Any(s => s.Crack is { } e && e.TryGetProperty("cracked", out var cr) && cr.ValueKind == JsonValueKind.True))
             yield return "При определении ψs напряжение σs,crc принято по сечению без трещин при M = Mcrc, что идёт в запас.";
@@ -756,7 +797,7 @@ public static class ReportWriter
             var cell = Cell(values[i], null);
             if (i == statusColumn && row is not null)
             {
-                var (fill, color) = row.IsFailure ? (BadFill, BadText) : row.IsReview ? (WarnFill, WarnText)
+                var (fill, color) = row.IsFailure ? (BadFill, BadText) : row.IsReview || row.IsIncomplete ? (WarnFill, WarnText)
                     : row.Status is "passed" or "preliminary_below_limit" or "stable" ? (OkFill, OkText) : ("FFFFFF", Muted);
                 Paint(cell, fill, color);
             }

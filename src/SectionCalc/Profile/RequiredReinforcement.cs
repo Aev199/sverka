@@ -31,9 +31,7 @@ public static class RequiredReinforcement
         var forces = ForceProfile.Build(project);
         var stations = forces.Stations(project);
         var section = Clone(project.Section);
-        section.Conditions.ElementLengthM = Math.Max(0.1, Math.Round(forces.Length, 3));
-        // A wall from Plate is a strip of a plane-strain model: it bends only in its own plane.
-        section.Conditions.OnePlane = section.Kind == SectionKind.Wall;
+        // Geometry and calculation conditions come from the section workspace. Model length only places stations.
         FixLayout(section, project.Settings.MaxBarDiameterMm);
         var problems = RequestBuilder.Validate(WithLoads(section, [new LoadRow { Name = "проверка", N = -1 }]));
         if (problems.Count > 0) throw new InvalidOperationException("Сечение: " + string.Join("; ", problems));
@@ -57,8 +55,6 @@ public static class RequiredReinforcement
         var forces = ForceProfile.Build(project);
         var stations = forces.Stations(project, allStates: true);
         var section = Clone(project.Section);
-        section.Conditions.ElementLengthM = Math.Max(0.1, Math.Round(forces.Length, 3));
-        section.Conditions.OnePlane = section.Kind == SectionKind.Wall;
         var problems = RequestBuilder.Validate(WithLoads(section, [new LoadRow { Name = "проверка", N = -1 }]));
         if (problems.Count > 0) throw new InvalidOperationException("Сечение: " + string.Join("; ", problems));
         double right, left;
@@ -104,18 +100,16 @@ public static class RequiredReinforcement
 
     static readonly HashSet<string> Shears = ["shear_strip", "shear_inclined", "inclined_moment"];
 
-    /// <summary>The section prepared for the search of one length of element, as in <see cref="Run"/>.</summary>
+    /// <summary>The section prepared for the search with its entered calculation conditions.</summary>
     internal sealed record Prepared(SectionProject Section, Face[] Faces)
     {
         public double MinArea => Faces[0].Min;
         public double MaxArea => Faces[0].Max;
     }
 
-    internal static Prepared Prepare(ProfileProject project, double lengthM)
+    internal static Prepared Prepare(ProfileProject project)
     {
         var section = Clone(project.Section);
-        section.Conditions.ElementLengthM = Math.Max(0.1, Math.Round(lengthM, 3));
-        section.Conditions.OnePlane = section.Kind == SectionKind.Wall;
         FixLayout(section, project.Settings.MaxBarDiameterMm);
         var problems = RequestBuilder.Validate(WithLoads(section, [new LoadRow { Name = "проверка", N = -1 }]));
         if (problems.Count > 0) throw new InvalidOperationException("Сечение: " + string.Join("; ", problems));
@@ -172,9 +166,9 @@ public static class RequiredReinforcement
         var gov = rows.Where(x => x.Utilization is double k && double.IsFinite(k)
                 && (x.CheckId != "member_stability" || x.IsFailure)).MaxBy(x => x.Utilization);
         // Requested checks that could not be evaluated never contribute a successful verdict.
-        var open = rows.FirstOrDefault(x => x.Status is "indeterminate" or "engineering_review"
-            || x.Status == "not_evaluated" && !x.Reason.EndsWith("not_requested")
-            || x.Utilization is double k && !double.IsFinite(k));
+        var open = rows.FirstOrDefault(x => x.IsIncomplete &&
+            !(x.Status == "not_evaluated" && x.Reason.EndsWith("not_requested", StringComparison.Ordinal)))
+            ?? rows.FirstOrDefault(x => x.IsReview);
         if (rows.Any(x => x.IsFailure) || gov?.Utilization > 1)
             return new("exceeded", gov?.Utilization, gov, open is null ? null : $"Не завершена проверка: {open.Title}");
         if (open?.Status == "engineering_review")

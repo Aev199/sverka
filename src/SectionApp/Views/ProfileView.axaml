@@ -9,22 +9,28 @@
     <Border DockPanel.Dock="Top" Classes="toolbar">
       <Grid ColumnDefinitions="Auto,*,Auto">
         <StackPanel Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
-          <ToggleButton Classes="small" Content="Параметры" IsChecked="{Binding ShowSettings}" IsVisible="{Binding HasTyping}" Margin="0,0,8,0" />
-          <Button Classes="tool" Content="Открыть…" Command="{Binding OpenExportCommand}" ToolTip.Tip="Сохранённая эпюра или выгрузка PLAXIS (*.json)" />
+          <ToggleButton Classes="small" Content="Параметры" ToolTip.Tip="Источник, стадии и параметры расчёта" IsChecked="{Binding ShowSettings}" IsVisible="{Binding HasTyping}" Margin="0,0,8,0" />
           <Button Classes="tool" Content="Сохранить…" Command="{Binding SaveProjectCommand}" />
           <Button Classes="tool" Content="Протокол JSON…" Command="{Binding SaveProtocolCommand}" />
-          <Button Classes="tool" Content="3D-вид" Command="{Binding Open3DCommand}" IsVisible="{Binding Is3D}"
-                  ToolTip.Tip="Сваи в 3D в браузере: эпюры N, M, Q, армирование; после типизации — эпюра материалов" />
+          <SplitButton Classes="tool" Content="3D-вид" Command="{Binding Open3DCommand}" IsVisible="{Binding Is3D}"
+                       ToolTip.Tip="Открыть имеющиеся результаты без пересчёта. В меню — дополнительный расчёт эпюр для 3D.">
+            <SplitButton.Flyout>
+              <MenuFlyout>
+                <MenuItem Header="Рассчитать эпюры 3D…" Command="{Binding Prepare3DCommand}" />
+              </MenuFlyout>
+            </SplitButton.Flyout>
+          </SplitButton>
         </StackPanel>
-        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="16,0">
-          <ProgressBar Width="90" Value="{Binding Progress}" IsVisible="{Binding IsBusy}" VerticalAlignment="Center" />
-          <TextBlock Text="{Binding Status}" FontSize="11" Foreground="{StaticResource GbGrey}" VerticalAlignment="Center" MaxWidth="460" TextTrimming="CharacterEllipsis" />
-          <Button Classes="tool" Content="Остановить" Command="{Binding CancelCommand}" IsVisible="{Binding IsBusy}" />
-        </StackPanel>
+        <Grid Grid.Column="1" ColumnDefinitions="Auto,*,Auto" VerticalAlignment="Center" Margin="8,0">
+          <ProgressBar Width="60" Value="{Binding Progress}" IsVisible="{Binding IsBusy}" VerticalAlignment="Center" Margin="0,0,6,0" />
+          <TextBlock Grid.Column="1" Text="{Binding Status}" ToolTip.Tip="{Binding Status}" FontSize="11"
+                     Foreground="{StaticResource GbGrey}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+          <Button Grid.Column="2" Classes="tool" Content="Остановить" Command="{Binding CancelCommand}" IsVisible="{Binding IsBusy}" />
+        </Grid>
         <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
           <TextBlock Text="✓ усилия сверены" FontSize="11" Foreground="{StaticResource GbSuccess}" VerticalAlignment="Center" IsVisible="{Binding Confirmed}"
                      ToolTip.Tip="Единицы, масштаб и знак M подтверждены; при смене единиц или знака программа спросит снова" />
-          <Button Classes="primary" Content="Рассчитать" Command="{Binding CalculateCommand}" HotKey="F5" ToolTip.Tip="F5" />
+          <Button Classes="primary" Content="{Binding CalculateText}" Command="{Binding CalculateCommand}" ToolTip.Tip="F5" />
           <Button Classes="apply" Content="{Binding ExportText}" Command="{Binding ExportRevitCommand}" />
         </StackPanel>
       </Grid>
@@ -45,47 +51,111 @@
       <Border Grid.Column="0" Classes="panel" Width="344" Margin="0,0,10,0" IsVisible="{Binding ShowSettings}">
         <ScrollViewer VerticalScrollBarVisibility="Auto">
           <StackPanel Margin="0,0,0,8">
-            <c:Group Header="1 · ЗАГРУЗКА ИЗ PLAXIS">
-              <StackPanel>
-                <ComboBox ItemsSource="{Binding ForcesOptions}" SelectedIndex="{Binding ForcesIndex}" HorizontalAlignment="Stretch" Margin="0,0,0,6"
-                          ToolTip.Tip="Огибающие — построенные Output по веткам стадий (Safety исключаются). Стадии — усилия каждой стадии; отметьте нужные ниже." />
-                <c:Field Header="Порт Input"><TextBox Text="{Binding InputPort}" /></c:Field>
-                <c:Field Header="Пароль" ValueWidth="160"><TextBox Text="{Binding Password}" PasswordChar="●" HorizontalContentAlignment="Left" /></c:Field>
-                <Button Classes="primary" Content="Загрузить выделенное в Input" Command="{Binding LoadSelectionCommand}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Margin="0,4,0,4"
-                        ToolTip.Tip="Выделите в Input стену или сваи (в 3D — группу свай). Output откроется сам." />
-                <TextBlock Classes="sub" Text="{Binding SourceText}" />
-                <c:Group Header="Подключение вручную" IsExpanded="False" Margin="-14,0,-14,0">
-                  <StackPanel>
-                    <TextBlock Classes="sub" Text="Python из каталога PLAXIS" />
-                    <Grid ColumnDefinitions="*,6,Auto" Margin="0,0,0,6">
-                      <TextBox Text="{Binding PythonPath}" Watermark="…\PLAXIS Python Distribution\python\python.exe" Height="26" MinHeight="26" FontSize="11" />
-                      <Button Grid.Column="2" Classes="small" Content="…" Command="{Binding BrowsePythonCommand}" />
-                    </Grid>
-                    <CheckBox IsChecked="{Binding ShowOutputDirect}" Content="Из открытого Output" FontSize="11.5" />
-                    <StackPanel Spacing="6" IsVisible="{Binding ShowOutputDirect}">
-                      <c:Field Header="Порт Output"><TextBox Text="{Binding Port}" /></c:Field>
-                      <Button Classes="small" Content="Подключиться" Command="{Binding ConnectCommand}" HorizontalAlignment="Right" />
-                      <Border Classes="tableFrame" MaxHeight="170" IsVisible="{Binding HasObjects}">
-                        <ScrollViewer VerticalScrollBarVisibility="Auto">
-                          <ItemsControl ItemsSource="{Binding Objects}" Margin="8,4">
-                            <ItemsControl.ItemTemplate>
-                              <DataTemplate x:DataType="vm:PlaxisObjectViewModel">
-                                <CheckBox IsChecked="{Binding Selected}" FontSize="11.5"><TextBlock Text="{Binding Label}" /></CheckBox>
-                              </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                          </ItemsControl>
-                        </ScrollViewer>
-                      </Border>
-                      <Button Classes="small" Content="Загрузить усилия" Command="{Binding LoadForcesCommand}" HorizontalAlignment="Right" />
-                    </StackPanel>
-                  </StackPanel>
-                </c:Group>
+            <!-- Import draft and calculation assignments must never share a checklist. -->
+            <Border Classes="groupHeader" Padding="14,0">
+              <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+                <TextBlock Text="1 · ИСТОЧНИК" VerticalAlignment="Center" />
+                <TextBlock Grid.Column="1" Text="{Binding CatalogTitle}" IsVisible="{Binding !HasSource}" TextTrimming="CharacterEllipsis"
+                           ToolTip.Tip="{Binding CatalogTitle}" Foreground="{StaticResource GbGrey}" FontWeight="Normal" VerticalAlignment="Center" />
+                <TextBlock Grid.Column="1" Text="{Binding SourceSummary}" VerticalAlignment="Center"
+                           TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding SourceText}" />
+                <Button Grid.Column="2" Classes="small" Content="{Binding EditSourceText}" Command="{Binding EditSourceCommand}"
+                        IsVisible="{Binding HasSource}" ToolTip.Tip="Сменить источник или вернуться к загруженным данным" />
+              </Grid>
+            </Border>
+            <StackPanel IsVisible="{Binding !EditingSource}" Margin="14,0,14,8" ToolTip.Tip="{Binding SourceText}">
+              <TextBlock Classes="sub" Text="{Binding SourceCaption}" MaxLines="2" TextTrimming="CharacterEllipsis" Margin="0" />
+              <TextBlock Classes="sub" Text="{Binding SourceWarnings}" IsVisible="{Binding SourceWarnings, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                         Foreground="{StaticResource GbWarningText}" Margin="0" />
+            </StackPanel>
+            <StackPanel Margin="14,0,14,8" Spacing="4" IsVisible="{Binding EditingSource}" IsEnabled="{Binding !IsBusy}">
+              <StackPanel IsVisible="{Binding HasSource}">
+                <TextBlock Classes="sub" Text="Новая загрузка заменит усилия и назначения стадий." Margin="0" />
+                <TextBlock Text="{Binding CatalogTitle}" IsVisible="{Binding HasCatalog}" FontSize="11.5"
+                           TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding CatalogTitle}" />
               </StackPanel>
-            </c:Group>
-            <c:Group IsVisible="{Binding HasPhases}">
+              <Grid ColumnDefinitions="*,*,Auto">
+                <RadioButton Content="Input" IsChecked="{Binding !ShowOutputDirect, Mode=OneWay}"
+                             Command="{Binding SelectConnectionCommand}" CommandParameter="Input"
+                             ToolTip.Tip="Стена или сваи, выделенные в PLAXIS Input" />
+                <RadioButton Grid.Column="1" Content="Output" IsChecked="{Binding ShowOutputDirect, Mode=OneWay}"
+                             Command="{Binding SelectConnectionCommand}" CommandParameter="Output"
+                             ToolTip.Tip="Выбрать элементы в открытом PLAXIS Output" />
+                <Button Grid.Column="2" Classes="small" Content="Открыть JSON…" Command="{Binding OpenExportCommand}"
+                        ToolTip.Tip="Сохранённая эпюра или выгрузка PLAXIS (*.json)" />
+              </Grid>
+              <Grid ColumnDefinitions="Auto,64,Auto,*,Auto" ColumnSpacing="8">
+                <TextBlock Text="Порт" FontSize="11.5" VerticalAlignment="Center" />
+                <TextBox Grid.Column="1" Text="{Binding InputPort}" IsVisible="{Binding !ShowOutputDirect}" AutomationProperties.Name="Порт Input"
+                         Height="26" MinHeight="26" FontSize="12" Padding="6,2" />
+                <TextBox Grid.Column="1" Text="{Binding Port}" IsVisible="{Binding ShowOutputDirect}" AutomationProperties.Name="Порт Output"
+                         Height="26" MinHeight="26" FontSize="12" Padding="6,2" />
+                <TextBlock Grid.Column="2" Text="Пароль" FontSize="11.5" VerticalAlignment="Center" />
+                <TextBox Grid.Column="3" Text="{Binding Password}" PasswordChar="●" AutomationProperties.Name="Пароль PLAXIS"
+                         Height="26" MinHeight="26" FontSize="12" Padding="6,2" />
+                <ToggleButton Grid.Column="4" x:Name="PythonToggle" Content="Python" Height="26" MinHeight="26"
+                              VerticalContentAlignment="Center" Padding="7,0" FontSize="11.5" ToolTip.Tip="Указать путь к Python из каталога PLAXIS" />
+              </Grid>
+              <Grid ColumnDefinitions="*,6,Auto" IsVisible="{Binding #PythonToggle.IsChecked}">
+                <TextBox Text="{Binding PythonPath}" Watermark="…\PLAXIS Python Distribution\python\python.exe"
+                         AutomationProperties.Name="Python из каталога PLAXIS" Height="26" MinHeight="26" FontSize="11" />
+                <Button Grid.Column="2" Classes="small" Content="…" Command="{Binding BrowsePythonCommand}"
+                        AutomationProperties.Name="Выбрать Python PLAXIS" />
+              </Grid>
+              <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="2">
+                <TextBlock Text="{Binding ImportPhasesText}" FontSize="11.5" VerticalAlignment="Center"
+                           TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding ImportPhasesText}" />
+                <Button Grid.Column="1" Classes="tool" Content="все" Command="{Binding AllImportPhasesCommand}" CommandParameter="1"
+                        IsVisible="{Binding HasImportPhases}" AutomationProperties.Name="Выбрать все фазы для загрузки" />
+                <Button Grid.Column="2" Classes="tool" Content="ни одной" Command="{Binding AllImportPhasesCommand}" CommandParameter="0"
+                        IsVisible="{Binding HasImportPhases}" AutomationProperties.Name="Снять выбор фаз для загрузки" />
+                <Button Grid.Column="3" Classes="small" Content="{Binding ReadCatalogText}" Command="{Binding ReadCatalogCommand}"
+                        ToolTip.Tip="Обновляется только список. Усилия ещё не читаются." />
+              </Grid>
+              <StackPanel IsVisible="{Binding HasCatalog}" Spacing="4">
+                <Border Classes="tableFrame" MaxHeight="164" IsVisible="{Binding HasImportPhases}">
+                  <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <ItemsControl ItemsSource="{Binding ImportPhases}" Margin="8,3">
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:ImportPhaseRowViewModel">
+                          <CheckBox IsChecked="{Binding Selected}" FontSize="11.5" Height="26" Padding="7,0,0,0" VerticalContentAlignment="Center" ToolTip.Tip="{Binding Label}">
+                            <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                          </CheckBox>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                  </ScrollViewer>
+                </Border>
+                <TextBlock Text="{Binding ImportObjectsText}" FontSize="11.5" IsVisible="{Binding ShowOutputDirect}" />
+                <Border Classes="tableFrame" MaxHeight="86" IsVisible="{Binding HasObjects}">
+                  <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <ItemsControl ItemsSource="{Binding Objects}" Margin="8,3">
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:PlaxisObjectViewModel">
+                          <CheckBox IsChecked="{Binding Selected}" FontSize="11.5" Height="26" Padding="7,0,0,0" VerticalContentAlignment="Center" ToolTip.Tip="{Binding Label}">
+                            <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                          </CheckBox>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                  </ScrollViewer>
+                </Border>
+                <Button Classes="primary" Content="Загрузить усилия" Command="{Binding ReadForcesCommand}"
+                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" IsEnabled="{Binding CanReadForces}"
+                        ToolTip.Tip="{Binding ReadForcesHint}" />
+              </StackPanel>
+            </StackPanel>
+            <Border Classes="groupHeader" Padding="14,0" MinHeight="26" IsVisible="{Binding !ShowPhaseAssignments}">
+              <Grid ColumnDefinitions="*,Auto">
+                <TextBlock Text="2 · СТАДИИ В РАСЧЁТЕ" VerticalAlignment="Center" />
+                <TextBlock Grid.Column="1" Text="{Binding AssignmentHint}" Foreground="{StaticResource GbGrey}"
+                           VerticalAlignment="Center" FontWeight="Normal" />
+              </Grid>
+            </Border>
+            <c:Group IsVisible="{Binding ShowPhaseAssignments}">
               <c:Group.Header>
                 <Grid ColumnDefinitions="*,Auto,Auto">
-                  <TextBlock Text="2 · СТАДИИ И ИХ ВИД" VerticalAlignment="Center" />
+                  <TextBlock Text="2 · СТАДИИ В РАСЧЁТЕ" VerticalAlignment="Center" />
                   <Button Grid.Column="1" Classes="tool" Content="все" Command="{Binding AllPhasesCommand}" CommandParameter="1" />
                   <Button Grid.Column="2" Classes="tool" Content="ни одной" Command="{Binding AllPhasesCommand}" CommandParameter="0" />
                 </Grid>
@@ -102,7 +172,8 @@
                         <CheckBox IsChecked="{Binding Include}" ToolTip.Tip="{Binding Extremes}" MinHeight="0">
                           <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" FontSize="11.5" />
                         </CheckBox>
-                        <ComboBox Grid.Column="2" Classes="cell" ItemsSource="{Binding Kinds}" SelectedIndex="{Binding KindIndex}" VerticalAlignment="Center" />
+                        <ComboBox Grid.Column="2" Classes="cell" ItemsSource="{Binding Kinds}" SelectedIndex="{Binding KindIndex}"
+                                  AutomationProperties.Name="{Binding Label}" VerticalAlignment="Center" />
                       </Grid>
                     </DataTemplate>
                   </ItemsControl.ItemTemplate>
@@ -112,11 +183,9 @@
             </c:Group>
             <c:Group Header="3 · ЗАДАЧА">
               <StackPanel>
-                <ComboBox ItemsSource="{Binding ScenarioOptions}" SelectedIndex="{Binding ScenarioIndex}" HorizontalAlignment="Stretch" Margin="0,0,0,6" IsVisible="{Binding !Is3D}"
+                <ComboBox ItemsSource="{Binding ScenarioOptions}" SelectedIndex="{Binding ScenarioIndex}" HorizontalAlignment="Stretch" Margin="0,0,0,6" AutomationProperties.Name="Сценарий геометрии"
                           ToolTip.Tip="Сценарий задаёт тип сечения (СВГ или БНС) и пересчёт усилий PLAXIS на элемент" />
-                <c:Field Header="Ширина захватки, м" IsVisible="{Binding IsWall}" ToolTip.Tip="Усилия Plate — на 1 п.м; СВГ рассчитывается на захватку: b = ширина захватки">
-                  <TextBox Text="{Binding PanelWidth}" />
-                </c:Field>
+                <TextBlock Classes="sub" IsVisible="{Binding IsWall}" Text="Ширина захватки и расчётные условия задаются в режиме «Сечение»." />
                 <c:Field Header="Шаг свай, м" IsVisible="{Binding ShowPileSpacing}" ToolTip.Tip="Усилия Plate / Embedded beam row — на 1 п.м; на сваю = × шаг">
                   <TextBox Text="{Binding PileSpacing}" />
                 </c:Field>
@@ -124,7 +193,7 @@
                           ToolTip.Tip="Эпюры свай группы откладываются от оголовков: при разных отметках голов армирование едино по длине сваи" />
                 <c:Field Header="Расчёт" ValueWidth="190"
                          ToolTip.Tip="Подбор — требуемая As по длине (для Revit). Проверка — сечение из режима «БНС · СВГ» по всей длине. Типизация (3D) — каждая свая отдельно, затем объединение в заданное число типов.">
-                  <ComboBox ItemsSource="{Binding ModeOptions}" SelectedIndex="{Binding ModeIndex}" />
+                  <ComboBox ItemsSource="{Binding ModeOptions}" SelectedIndex="{Binding ModeIndex}" IsEnabled="{Binding !CageEditsPending}" />
                 </c:Field>
                 <c:Field Header="Число типов" IsVisible="{Binding IsTyping}"
                          ToolTip.Tip="В тип попадают сваи любой длины и с любой отметкой оголовка: требуемая As сводится по глубине от оголовка. Точнее — по усилиям выбранных стадий: огибающие сочетают экстремумы разных стадий (растяжение с Mmax), в запас.">
@@ -213,31 +282,22 @@
       <!-- ===== Typing: curve, plan, cages, tables ===== -->
       <Grid Grid.Column="1" Grid.ColumnSpan="3" RowDefinitions="Auto,10,*,6,230,Auto" IsVisible="{Binding HasTyping}">
         <Border Classes="panel" Padding="14,8">
-          <Grid ColumnDefinitions="Auto,16,*,16,Auto">
-            <StackPanel VerticalAlignment="Center" Spacing="6" IsVisible="{Binding IsTyping}">
-              <TextBlock Classes="panelTitle" Text="Число типов" />
+          <Grid ColumnDefinitions="Auto,16,*">
+            <StackPanel VerticalAlignment="Center" Spacing="3" IsVisible="{Binding IsTyping}">
               <StackPanel Orientation="Horizontal" Spacing="6">
+                <TextBlock Classes="panelTitle" Text="Число типов" VerticalAlignment="Center" />
                 <TextBox Text="{Binding TypeCount}" Width="64" HorizontalContentAlignment="Right" />
-                <Button Classes="primary" Content="Собрать" Command="{Binding RegroupCommand}" ToolTip.Tip="Автоматическое объединение; закреплённые типы сохраняются" />
+                <Button Classes="primary" Content="{Binding RegroupText}" Command="{Binding RegroupCommand}" ToolTip.Tip="Автоматическое объединение; закреплённые типы сохраняются" />
               </StackPanel>
+              <TextBlock Classes="sub" Text="{Binding TypeCountStatus}" />
               <Button Classes="tool" Content="{Binding SuggestedText}" Command="{Binding UseSuggestedCommand}" IsVisible="{Binding HasSuggestion}" Padding="0" HorizontalAlignment="Left"
                       Foreground="{StaticResource GbAccent}" ToolTip.Tip="Собрать с рекомендуемым числом типов" />
             </StackPanel>
-            <c:SteelCurve Grid.Column="2" Height="110" IsVisible="{Binding IsTyping}" Typing="{Binding Typing}" SelectedCount="{Binding CurveCount}"
+            <c:SteelCurve Grid.Column="2" Height="84" IsVisible="{Binding IsTyping}" Typing="{Binding Typing}" SelectedCount="{Binding CurveCount}"
                           ToolTip.Tip="Сталь по огибающим в зависимости от числа типов; щелчок по точке задаёт число типов" />
-            <StackPanel Grid.Column="2" IsVisible="{Binding IsCheck}" VerticalAlignment="Center" Spacing="6">
+            <StackPanel Grid.ColumnSpan="3" IsVisible="{Binding IsCheck}" VerticalAlignment="Center" Spacing="6">
               <TextBlock Text="Проверка заданных каркасов" FontWeight="SemiBold" />
-              <TextBlock Text="Состав типов меняется на плане. Арматура — в таблице «Армирование типа»." TextWrapping="Wrap" />
-              <Button Content="Проверить все типы" Command="{Binding CalculateCommand}" HorizontalAlignment="Left" />
-            </StackPanel>
-            <StackPanel Grid.Column="4" VerticalAlignment="Center" Spacing="6" Width="300">
-              <TextBlock Text="{Binding SelectionText}" FontSize="11.5" />
-              <StackPanel Orientation="Horizontal" Spacing="6">
-                <ComboBox ItemsSource="{Binding TypeTargets}" SelectedIndex="{Binding TargetIndex}" Width="80" />
-                <Button Content="Перенести" Command="{Binding MovePilesCommand}" ToolTip.Tip="Выбранные сваи — в тип из списка" />
-                <Button Content="Новый тип" Command="{Binding NewTypeCommand}" ToolTip.Tip="Выбранные сваи — в отдельный тип" />
-              </StackPanel>
-              <Button Classes="small" Content="Закрепить / открепить тип" IsVisible="{Binding IsTyping}" Command="{Binding ToggleLockCommand}" ToolTip.Tip="Выбранный тип не меняется при автоматической сборке" />
+              <TextBlock Text="Состав типов меняется на плане или в таблице «Сваи». Арматура — в таблице «Армирование типа»." TextWrapping="Wrap" />
             </StackPanel>
           </Grid>
         </Border>
@@ -257,9 +317,19 @@
           <GridSplitter Grid.Column="1" Classes="workspace" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" HorizontalAlignment="Stretch" ToolTip.Tip="Ширина плана свай и каркасов" />
           <Border Grid.Column="2" Classes="panel">
             <DockPanel>
-              <Border DockPanel.Dock="Top" Classes="panelHead"><TextBlock Classes="panelTitle" Text="Каркасы типов" /></Border>
-              <Grid DockPanel.Dock="Right" Width="230" RowDefinitions="Auto,*" Margin="8">
-                <Image Source="{Binding StationSketch}" Height="170" Stretch="Uniform" />
+              <Border DockPanel.Dock="Top" Classes="panelHead">
+                <Grid ColumnDefinitions="*,Auto">
+                  <TextBlock Classes="panelTitle" Text="Каркасы типов" VerticalAlignment="Center" />
+                  <Button Grid.Column="1" Classes="small" Content="{Binding SelectedType.LockAction}" IsVisible="{Binding IsTyping}"
+                          Command="{Binding ToggleLockCommand}" ToolTip.Tip="Закреплённый тип не меняется при автоматической сборке" />
+                </Grid>
+              </Border>
+              <Grid DockPanel.Dock="Right" Width="{Binding $parent[DockPanel].Bounds.Height}" MinWidth="156" MaxWidth="230" Margin="8">
+                <Grid.RowDefinitions>
+                  <RowDefinition Height="3*" MaxHeight="170" />
+                  <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+                <Image Source="{Binding StationSketch}" Stretch="Uniform" ToolTip.Tip="{Binding StationText}" />
                 <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
                   <TextBlock Text="{Binding StationText}" FontSize="11" TextWrapping="Wrap" />
                 </ScrollViewer>
@@ -272,6 +342,43 @@
         </Grid>
         <GridSplitter Grid.Row="3" Classes="workspace" ResizeDirection="Rows" ResizeBehavior="PreviousAndNext" VerticalAlignment="Stretch" ToolTip.Tip="Высота графики и таблиц" />
         <Border Grid.Row="4" Classes="panel" Padding="8,0,8,8">
+          <DockPanel>
+            <!-- Stable height: choosing a row must not shift the grid under the pointer. -->
+            <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Height="36" Spacing="12" Margin="6,0" IsEnabled="{Binding !IsBusy}">
+              <TextBlock Text="{Binding SelectionText}" VerticalAlignment="Center" FontWeight="Medium" />
+              <TextBlock Text="Ctrl + щелчок или рамка на плане для выбора нескольких свай" IsVisible="{Binding !HasPileSelection}"
+                         VerticalAlignment="Center" FontSize="11" Foreground="{StaticResource GbGrey}" />
+              <StackPanel IsVisible="{Binding HasPileSelection}" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                <StackPanel IsVisible="{Binding HasMoveTargets}" Orientation="Horizontal" Spacing="6">
+                  <TextBlock Text="Целевой тип" VerticalAlignment="Center" />
+                  <ListBox ItemsSource="{Binding QuickTargets}" SelectedIndex="{Binding QuickTargetIndex, Mode=TwoWay}"
+                           AutomationProperties.Name="Целевой тип" Height="28" Padding="0" Background="Transparent"
+                           ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Disabled">
+                    <ListBox.ItemsPanel>
+                      <ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="3" /></ItemsPanelTemplate>
+                    </ListBox.ItemsPanel>
+                    <ListBox.Styles>
+                      <Style Selector="ListBoxItem">
+                        <Setter Property="MinHeight" Value="26" />
+                        <Setter Property="Padding" Value="9,0" />
+                        <Setter Property="Background" Value="{StaticResource GbSectionBg}" />
+                        <Setter Property="HorizontalContentAlignment" Value="Center" />
+                      </Style>
+                      <Style Selector="ListBoxItem:selected">
+                        <Setter Property="FontWeight" Value="Bold" />
+                        <Setter Property="Foreground" Value="{StaticResource GbAccent}" />
+                      </Style>
+                    </ListBox.Styles>
+                  </ListBox>
+                  <ComboBox ItemsSource="{Binding ExtraTargets}" SelectedIndex="{Binding ExtraTargetIndex, Mode=TwoWay}"
+                            IsVisible="{Binding HasExtraTargets}" Classes="cell" PlaceholderText="Ещё" Width="86"
+                            AutomationProperties.Name="Другие целевые типы" />
+                  <Button Classes="small primary" Content="{Binding MovePilesText}" Command="{Binding MovePilesCommand}"
+                          ToolTip.Tip="Применить выбранный тип ко всем выделенным сваям" />
+                </StackPanel>
+                <Button Classes="small" Content="Новый тип" Command="{Binding NewTypeCommand}" ToolTip.Tip="Выбранные сваи — в отдельный тип" />
+              </StackPanel>
+            </StackPanel>
           <TabControl Padding="0">
             <TabItem Header="Типы">
               <DataGrid ItemsSource="{Binding Types}" SelectedItem="{Binding SelectedType}" Classes="loads" IsReadOnly="True" CanUserSortColumns="True" GridLinesVisibility="Horizontal">
@@ -289,14 +396,15 @@
             </TabItem>
             <TabItem Header="Армирование типа" IsVisible="{Binding IsCheck}">
               <DockPanel>
-                <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="10" Margin="0,4">
-                  <TextBlock Text="{Binding PendingText}" IsVisible="{Binding CageEditsPending}" Foreground="DarkOrange" VerticalAlignment="Center" />
-                  <TextBlock Text="Глубины от оголовка, м; диаметры и шаг, мм" VerticalAlignment="Center" />
-                  <Button Content="Разделить зону" Command="{Binding SplitCageZoneCommand}" />
-                  <Button Content="Применить и проверить" Command="{Binding ApplyCageCommand}" />
-                  <Button Content="Отменить изменения" Command="{Binding DiscardCageCommand}" IsVisible="{Binding CageEditsPending}" />
-                </StackPanel>
-                <DataGrid ItemsSource="{Binding CageZones}" SelectedItem="{Binding SelectedCageZone}" IsReadOnly="False" CanUserSortColumns="False" GridLinesVisibility="Horizontal">
+                <WrapPanel DockPanel.Dock="Top" Margin="0,4">
+                  <TextBlock Text="{Binding SelectedType.Number}" FontWeight="SemiBold" Margin="0,0,10,0" VerticalAlignment="Center" />
+                  <TextBlock Text="Глубины от оголовка, м; диаметры и шаг, мм" Margin="0,0,10,0" VerticalAlignment="Center" />
+                  <Button Content="Разделить зону" Command="{Binding SplitCageZoneCommand}" Margin="0,0,6,0" />
+                  <Button Content="Применить и проверить" Command="{Binding ApplyCageCommand}" Margin="0,0,6,0" />
+                  <Button Content="Отменить изменения" Command="{Binding DiscardCageCommand}" IsVisible="{Binding CageEditsPending}" Margin="0,0,6,0" />
+                  <TextBlock Text="{Binding PendingText}" IsVisible="{Binding CageEditsPending}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                </WrapPanel>
+                <DataGrid ItemsSource="{Binding CageZones}" SelectedItem="{Binding SelectedCageZone}" IsEnabled="{Binding !IsBusy}" IsReadOnly="False" CanUserSortColumns="False" GridLinesVisibility="Horizontal">
                   <DataGrid.Columns>
                     <DataGridTextColumn x:DataType="vm:CageZoneRow" Header="От" Binding="{Binding From}" Width="*" />
                     <DataGridTextColumn x:DataType="vm:CageZoneRow" Header="До" Binding="{Binding To}" Width="*" />
@@ -309,7 +417,7 @@
               </DockPanel>
             </TabItem>
             <TabItem Header="Сваи">
-              <DataGrid ItemsSource="{Binding PileRows}" SelectedItem="{Binding SelectedPileRow}" Classes="loads" IsReadOnly="True" CanUserSortColumns="True" GridLinesVisibility="Horizontal">
+              <DataGrid x:Name="PileGrid" ItemsSource="{Binding PileRows}" SelectionMode="Extended" Classes="loads" IsReadOnly="True" CanUserSortColumns="True" GridLinesVisibility="Horizontal">
                 <DataGrid.Columns>
                   <DataGridTextColumn x:DataType="vm:PileRowViewModel" Header="Свая" Binding="{Binding Name}" Width="*" />
                   <DataGridTextColumn x:DataType="vm:PileRowViewModel" Header="Тип" Binding="{Binding Type}" Width="70" />
@@ -321,6 +429,7 @@
               </DataGrid>
             </TabItem>
           </TabControl>
+          </DockPanel>
         </Border>
         <TextBlock Grid.Row="5" Text="{Binding Summary}" FontSize="12" FontWeight="Medium" TextWrapping="Wrap" Margin="4,8,0,0" />
       </Grid>

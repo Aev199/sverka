@@ -1,4 +1,7 @@
 using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.VisualTree;
 using Avalonia.Controls.Primitives;
 
 namespace SectionApp.Controls;
@@ -7,6 +10,21 @@ namespace SectionApp.Controls;
 public class Field : HeaderedContentControl
 {
     public static readonly StyledProperty<double> ValueWidthProperty = AvaloniaProperty.Register<Field, double>(nameof(ValueWidth), 108);
+
+    public Field()
+    {
+        Loaded += (_, _) =>
+        {
+            if (Header is not string name || string.IsNullOrWhiteSpace(name)) return;
+            var inputs = this.GetVisualDescendants().OfType<Control>()
+                .Where(c => c is TextBox or ComboBox or NumericUpDown)
+                .Where(c => !c.GetVisualAncestors().TakeWhile(p => p != this).Any(p => p is TextBox or ComboBox or NumericUpDown))
+                .ToArray();
+            for (int i = 0; i < inputs.Length; i++)
+                if (string.IsNullOrWhiteSpace(AutomationProperties.GetName(inputs[i])))
+                    AutomationProperties.SetName(inputs[i], inputs.Length == 1 ? name : $"{name} ({i + 1} из {inputs.Length})");
+        };
+    }
 
     /// <summary>Width of the value column; the rows of one group align on it.</summary>
     public double ValueWidth { get => GetValue(ValueWidthProperty); set => SetValue(ValueWidthProperty, value); }
@@ -19,4 +37,25 @@ public class Group : HeaderedContentControl
         defaultBindingMode: Avalonia.Data.BindingMode.TwoWay);
 
     public bool IsExpanded { get => GetValue(IsExpandedProperty); set => SetValue(IsExpandedProperty, value); }
+
+    public static readonly DirectProperty<Group, bool> HasTextHeaderProperty =
+        AvaloniaProperty.RegisterDirect<Group, bool>(nameof(HasTextHeader), o => o.HasTextHeader);
+
+    public static readonly DirectProperty<Group, string?> TextHeaderProperty =
+        AvaloniaProperty.RegisterDirect<Group, string?>(nameof(TextHeader), o => o.TextHeader);
+
+    bool hasTextHeader;
+    string? textHeader;
+    public bool HasTextHeader => hasTextHeader;
+    public string? TextHeader => textHeader;
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property == HeaderProperty)
+        {
+            SetAndRaise(TextHeaderProperty, ref textHeader, Header as string);
+            SetAndRaise(HasTextHeaderProperty, ref hasTextHeader, textHeader is not null);
+        }
+    }
 }
