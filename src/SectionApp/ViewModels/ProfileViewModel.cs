@@ -623,9 +623,9 @@ public partial class ProfileViewModel : ObservableObject
         if (row is null) return;
         try
         {
-            var z = row.ToZone(0);
-            double mid = (z.Top + z.Bottom) / 2;
             int i = CageZones.IndexOf(row);
+            var z = row.ToZone(0, SelectedTypeNumber, i + 1);
+            double mid = (z.Top + z.Bottom) / 2;
             CageZones[i] = CageZoneRow.FromZone(z with { Bottom = mid }, 0, z.PitchMm ?? 200, z.SpiralMm ?? 10);
             CageZones.Insert(i + 1, CageZoneRow.FromZone(z with { Top = mid }, 0, z.PitchMm ?? 200, z.SpiralMm ?? 10));
             WatchCageEdits();
@@ -647,7 +647,7 @@ public partial class ProfileViewModel : ObservableObject
         if (t is null) return;
         try
         {
-            var zones = CageZones.Select(z => z.ToZone(t.Head)).ToList();
+            var zones = CageZones.Select((z, i) => z.ToZone(t.Head, t.Number, i + 1)).ToList();
             SavedPileType.ValidateZones(zones, t.Head, t.Tip);
             var edited = t with { Zones = zones };
             var r = typing with { Types = typing.Types.Select(x => x.Number == t.Number ? edited : x).ToList() };

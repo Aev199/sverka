@@ -133,6 +133,16 @@ public class ProfileEditingTests
             p.SelectedTypeNumber = 2;
             Assert.Equal("11", p.CageZones[0].Count);
             Assert.True(p.DiscardCageCommand.CanExecute(null));
+            var checkedTypes = p.Typing;
+            var zone = p.CageZones[0];
+            string pitch = zone.Pitch;
+            zone.Pitch = "?";
+            await p.ApplyCageCommand.ExecuteAsync(null);
+            Assert.Contains("Т2, зона 1, «Шаг спирали»", p.Errors);
+            Assert.True(p.CageEditsPending);
+            Assert.Equal("?", p.CageZones[0].Pitch);
+            Assert.Same(checkedTypes, p.Typing);
+            zone.Pitch = pitch;
             await p.ApplyCageCommand.ExecuteAsync(null);
             Assert.Empty(p.Errors);
             Assert.False(p.CageEditsPending);
