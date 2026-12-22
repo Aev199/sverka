@@ -9,7 +9,7 @@ namespace SectionApp.Controls;
 
 /// <summary>
 /// Hosts the bundled Three.js 3D viewer HTML inside the Sverka window using Microsoft Edge WebView2 on Windows.
-/// On non-Windows platforms (or headless tests) it falls back to a harmless empty host control.
+/// All WebView2 types are isolated in a nested bridge so switching tabs never loads WebView2 assemblies prematurely.
 /// </summary>
 public sealed class EmbeddedWebView : NativeControlHost
 {
@@ -24,9 +24,11 @@ public sealed class EmbeddedWebView : NativeControlHost
 
     public static bool IsSupported => OperatingSystem.IsWindows();
 
+    /// <summary>Raised on the UI thread when WebView2 cannot be initialized (e.g. missing runtime or loader).</summary>
+    public event Action<string>? Failed;
+
     IntPtr hostHwnd;
-    CoreWebView2Controller? controller;
-    bool initializing;
+    WebView2Bridge? bridge;
     bool disposed;
     string? pendingPath;
 
@@ -35,32 +37,71 @@ public sealed class EmbeddedWebView : NativeControlHost
         if (!OperatingSystem.IsWindows())
             return base.CreateNativeControlCore(parent);
 
-        disposed = false;
-        hostHwnd = CreateWindowExW(
-            0, "STATIC", string.Empty,
-            WsChild | WsVisible | WsClipChildren,
-            0, 0, Math.Max(1, (int)Bounds.Width), Math.Max(1, (int)Bounds.Height),
-            parent.Handle, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+        try
+        {
+            disposed = false;
+            hostHwnd = CreateWindowExW(
+                0, "STATIC", string.Empty,
+                WsChild | WsVisible | WsClipChildren,
+                0, 0, Math.Max(1, (int)Bounds.Width), Math.Max(1, (int)Bounds.Height),
+                parent.Handle, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
 
-        if (hostHwnd == IntPtr.Zero)
+            if (hostHwnd == IntPtr.Zero)
+            {
+                ReportFailure("Не удалось создать дочернее окно для 3D-вида.");
+                return base.CreateNativeControlCore(parent);
+            }
+
+            pendingPath = SourcePath;
+            Dispatcher.UIThread.Post(() =>
+            {
+                try { StartBridge(); }
+                catch (Exception ex) { ReportFailure(ex.Message); }
+            });
+            return new PlatformHandle(hostHwnd, "HWND");
+        }
+        catch (Exception ex)
+        {
+            ReportFailure(ex.Message);
             return base.CreateNativeControlCore(parent);
+        }
+    }
 
-        pendingPath = SourcePath;
-        Dispatcher.UIThread.Post(() => _ = InitializeWebViewAsync());
-        return new PlatformHandle(hostHwnd, "HWND");
+    void StartBridge()
+    {
+        if (!OperatingSystem.IsWindows() || disposed || bridge is not null || hostHwnd == IntPtr.Zero)
+            return;
+
+        bridge = new WebView2Bridge(
+            hostHwnd,
+            () => (TopLevel.GetTopLevel(this))?.RenderScaling ?? 1.0,
+            () => Bounds,
+            () => pendingPath ?? SourcePath,
+            () => disposed,
+            ReportFailure);
+        _ = bridge.InitializeAsync();
+    }
+
+    void ReportFailure(string message)
+    {
+        if (disposed) return;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (!disposed) Failed?.Invoke(message);
+        });
     }
 
     protected override void DestroyNativeControlCore(IPlatformHandle control)
     {
         disposed = true;
-        if (controller is not null)
-        {
-            try { controller.Close(); } catch { }
-            controller = null;
-        }
+        try { bridge?.Dispose(); }
+        catch { }
+        bridge = null;
+
         if (OperatingSystem.IsWindows() && hostHwnd != IntPtr.Zero)
         {
-            DestroyWindow(hostHwnd);
+            try { DestroyWindow(hostHwnd); }
+            catch { }
             hostHwnd = IntPtr.Zero;
         }
         else
@@ -72,72 +113,100 @@ public sealed class EmbeddedWebView : NativeControlHost
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
-        if (change.Property == SourcePathProperty)
-        {
-            string? path = change.GetNewValue<string?>();
-            pendingPath = path;
-            Navigate(path);
-        }
-        else if (change.Property == BoundsProperty)
-        {
-            UpdateBounds();
-        }
-    }
-
-    async Task InitializeWebViewAsync()
-    {
-        if (!OperatingSystem.IsWindows() || disposed || initializing || controller is not null || hostHwnd == IntPtr.Zero)
-            return;
-
-        initializing = true;
         try
         {
-            string userData = Path.Combine(Path.GetTempPath(), "Sverka.WebView2");
-            var env = await CoreWebView2Environment.CreateAsync(null, userData);
-            if (disposed || hostHwnd == IntPtr.Zero) return;
-
-            var ctrl = await env.CreateCoreWebView2ControllerAsync(hostHwnd);
-            if (disposed || hostHwnd == IntPtr.Zero)
+            if (change.Property == SourcePathProperty)
             {
-                ctrl.Close();
-                return;
+                string? path = change.GetNewValue<string?>();
+                pendingPath = path;
+                bridge?.Navigate(path);
             }
-
-            controller = ctrl;
-            controller.IsVisible = true;
-            UpdateBounds();
-            Navigate(pendingPath ?? SourcePath);
+            else if (change.Property == BoundsProperty)
+            {
+                bridge?.UpdateBounds();
+            }
         }
-        catch
+        catch (Exception ex)
         {
-            // WebView2 Runtime may be absent; the toolbar keeps the "В браузере" button available.
-        }
-        finally
-        {
-            initializing = false;
+            ReportFailure(ex.Message);
         }
     }
 
-    void Navigate(string? path)
+    sealed class WebView2Bridge(
+        IntPtr hwnd,
+        Func<double> getScale,
+        Func<Rect> getBounds,
+        Func<string?> getInitialPath,
+        Func<bool> isDisposed,
+        Action<string> onError) : IDisposable
     {
-        if (controller?.CoreWebView2 is null || string.IsNullOrWhiteSpace(path) || !File.Exists(path))
-            return;
-        try { controller.CoreWebView2.Navigate(new Uri(path).AbsoluteUri); }
-        catch { }
-    }
+        CoreWebView2Controller? controller;
+        bool initializing;
 
-    void UpdateBounds()
-    {
-        if (controller is null) return;
-        double scale = (TopLevel.GetTopLevel(this))?.RenderScaling ?? 1.0;
-        int w = Math.Max(1, (int)Math.Round(Bounds.Width * scale));
-        int h = Math.Max(1, (int)Math.Round(Bounds.Height * scale));
-        try
+        public async Task InitializeAsync()
         {
-            controller.Bounds = new System.Drawing.Rectangle(0, 0, w, h);
-            controller.NotifyParentWindowPositionChanged();
+            if (isDisposed() || initializing || controller is not null || hwnd == IntPtr.Zero)
+                return;
+
+            initializing = true;
+            try
+            {
+                string userData = Path.Combine(Path.GetTempPath(), "Sverka.WebView2");
+                var env = await CoreWebView2Environment.CreateAsync(null, userData);
+                if (isDisposed() || hwnd == IntPtr.Zero) return;
+
+                var ctrl = await env.CreateCoreWebView2ControllerAsync(hwnd);
+                if (isDisposed() || hwnd == IntPtr.Zero)
+                {
+                    ctrl.Close();
+                    return;
+                }
+
+                controller = ctrl;
+                controller.IsVisible = true;
+                UpdateBounds();
+                Navigate(getInitialPath());
+            }
+            catch (Exception ex)
+            {
+                onError(ex.Message);
+            }
+            finally
+            {
+                initializing = false;
+            }
         }
-        catch { }
+
+        public void Navigate(string? path)
+        {
+            if (controller?.CoreWebView2 is null || string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+                return;
+            try { controller.CoreWebView2.Navigate(new Uri(path).AbsoluteUri); }
+            catch (Exception ex) { onError(ex.Message); }
+        }
+
+        public void UpdateBounds()
+        {
+            if (controller is null) return;
+            try
+            {
+                double scale = getScale();
+                var bounds = getBounds();
+                int w = Math.Max(1, (int)Math.Round(bounds.Width * scale));
+                int h = Math.Max(1, (int)Math.Round(bounds.Height * scale));
+                controller.Bounds = new System.Drawing.Rectangle(0, 0, w, h);
+                controller.NotifyParentWindowPositionChanged();
+            }
+            catch { }
+        }
+
+        public void Dispose()
+        {
+            if (controller is null) return;
+            try { controller.Close(); }
+            catch { }
+            controller = null;
+        }
     }
 
     const int WsChild = 0x40000000;

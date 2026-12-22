@@ -466,7 +466,7 @@
             </Grid>
           </Border>
           <Grid>
-            <c:EmbeddedWebView SourcePath="{Binding ScenePath}" IsVisible="{Binding IsEmbedded3DSupported}" />
+            <ContentControl x:Name="WebViewHost" IsVisible="{Binding IsEmbedded3DSupported}" />
             <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="10" Margin="24" IsVisible="{Binding !IsEmbedded3DSupported}">
               <TextBlock Text="Встроенный 3D-вид (WebView2) доступен на Windows." FontSize="14" FontWeight="SemiBold" HorizontalAlignment="Center" />
               <Button Classes="primary" Content="Открыть в браузере" Command="{Binding Open3DInBrowserCommand}" HorizontalAlignment="Center" />
