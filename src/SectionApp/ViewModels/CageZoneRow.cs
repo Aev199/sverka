@@ -21,16 +21,20 @@ public partial class CageZoneRow : ObservableObject
         Spiral = S(z.SpiralMm ?? defaultSpiral), Pitch = S(z.PitchMm ?? defaultPitch),
     };
     static string S(double x) => x.ToString("0.###", CultureInfo.InvariantCulture);
-    public TypeZone ToZone(double head)
+    public TypeZone ToZone(double head, int typeNumber, int zoneNumber)
     {
-        double D(string text)
+        InvalidOperationException Invalid(string field, string hint = "введите число") =>
+            new($"Т{typeNumber}, зона {zoneNumber}, «{field}»: {hint}");
+
+        double D(string text, string field)
         {
             if (!MainViewModel.TryNumber(text, out var x) || !double.IsFinite(x))
-                throw new InvalidOperationException("Введите числа в таблице зон каркаса");
+                throw Invalid(field);
             return x;
         }
-        var n = D(Count);
-        if (n < 1 || n > 1000 || n != Math.Truncate(n)) throw new InvalidOperationException("Число стержней — целое от 1 до 1000");
-        return new TypeZone(head - D(From), head - D(To), new BarSet(1, (int)n, D(Diameter)), D(Spiral), null, null) { PitchMm = D(Pitch) };
+        var n = D(Count, "Стержней");
+        if (n < 1 || n > 1000 || n != Math.Truncate(n)) throw Invalid("Стержней", "введите целое число от 1 до 1000");
+        return new TypeZone(head - D(From, "От"), head - D(To, "До"), new BarSet(1, (int)n, D(Diameter, "Ø стержней")),
+            D(Spiral, "Ø спирали"), null, null) { PitchMm = D(Pitch, "Шаг спирали") };
     }
 }

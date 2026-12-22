@@ -13,8 +13,9 @@ public sealed class ConfirmWindow : Window
         Title = title;
         Width = 560; SizeToContent = SizeToContent.Height; CanResize = false;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
-        var ok = new Button { Content = yes, Classes = { "primary" }, IsDefault = true };
+        var ok = new Button { Content = yes, Classes = { "primary" } };
         var cancel = new Button { Content = no, IsCancel = true };
+        Opened += (_, _) => cancel.Focus();
         ok.Click += (_, _) => Close(true);
         cancel.Click += (_, _) => Close(false);
         Content = new StackPanel

@@ -61,10 +61,15 @@
         <ControlTemplate>
           <StackPanel>
             <Border Classes="groupHeader">
-              <Grid ColumnDefinitions="Auto,*">
-                <ToggleButton Classes="chevron" IsChecked="{TemplateBinding IsExpanded, Mode=TwoWay}" />
-                <ContentPresenter Grid.Column="1" Content="{TemplateBinding Header}" VerticalAlignment="Center" />
-              </Grid>
+              <Panel>
+                <ToggleButton Classes="groupTitle" Content="{TemplateBinding TextHeader}" IsVisible="{TemplateBinding HasTextHeader}"
+                              IsChecked="{TemplateBinding IsExpanded, Mode=TwoWay}" />
+                <Grid ColumnDefinitions="Auto,*" IsVisible="{Binding !HasTextHeader, RelativeSource={RelativeSource TemplatedParent}}">
+                  <ToggleButton Classes="chevron" AutomationProperties.Name="Свернуть или развернуть параметры"
+                                IsChecked="{TemplateBinding IsExpanded, Mode=TwoWay}" />
+                  <ContentPresenter Grid.Column="1" Content="{TemplateBinding Header}" VerticalAlignment="Center" />
+                </Grid>
+              </Panel>
             </Border>
             <ContentPresenter Content="{TemplateBinding Content}" IsVisible="{TemplateBinding IsExpanded}" Margin="14,6,14,10" />
           </StackPanel>
@@ -135,6 +140,9 @@
   </Style>
   <Style Selector="Border.trow:pointerover">
     <Setter Property="Background" Value="{StaticResource GbHoverBg}" />
+  </Style>
+  <Style Selector="Border.trow.best">
+    <Setter Property="Background" Value="{StaticResource GbSuccessSoft}" />
   </Style>
   <Style Selector="Border.tableFrame">
     <Setter Property="BorderBrush" Value="{StaticResource GbBorder}" />
@@ -468,6 +476,14 @@
   <Style Selector="Border.groupHeader CheckBox TextBlock">
     <Setter Property="FontSize" Value="11" />
   </Style>
+  <Style Selector="ToggleButton.groupTitle">
+    <Setter Property="Padding" Value="6,0" />
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <Setter Property="HorizontalContentAlignment" Value="Left" />
+    <Setter Property="MinHeight" Value="32" />
+    <Setter Property="FontSize" Value="11" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+  </Style>
   <Style Selector="ToggleButton.chevron">
     <Setter Property="Width" Value="22" />
     <Setter Property="Height" Value="22" />
@@ -531,7 +547,7 @@
 
   <!-- Navigation in the title bar -->
   <Style Selector="Button.nav">
-    <Setter Property="Height" Value="42" />
+    <Setter Property="Height" Value="36" />
     <Setter Property="Padding" Value="14,0" />
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="BorderThickness" Value="0,0,0,2" />
@@ -559,6 +575,31 @@
     <Setter Property="VerticalAlignment" Value="Center" />
     <Setter Property="Margin" Value="14,0,0,0" />
     <Setter Property="LetterSpacing" Value="0.6" />
+  </Style>
+  <Style Selector="Button.caption">
+    <Setter Property="Width" Value="46" />
+    <Setter Property="Height" Value="36" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="CornerRadius" Value="0" />
+    <Setter Property="Foreground" Value="#DCE4E8" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Button.caption:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#344752" />
+    <Setter Property="Foreground" Value="#FFFFFF" />
+  </Style>
+  <Style Selector="Button.caption.close:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#C42B1C" />
+    <Setter Property="Foreground" Value="#FFFFFF" />
+  </Style>
+  <Style Selector="Border.assumptions">
+    <Setter Property="BorderBrush" Value="{StaticResource GbSectionBg}" />
+    <Setter Property="BorderThickness" Value="0,1,0,0" />
+    <Setter Property="Background" Value="{StaticResource GbHoverBg}" />
+    <Setter Property="Padding" Value="12,8" />
   </Style>
 
   <!-- Verdict strip -->
