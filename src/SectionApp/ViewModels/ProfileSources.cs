@@ -18,7 +18,7 @@ public partial class ProfileViewModel
         && draft.Endpoint == ImportEndpoint(!ShowOutputDirect) ? draft : null;
 
     [ObservableProperty, NotifyPropertyChangedFor(nameof(EditSourceText), nameof(ShowPhaseAssignments))] bool editingSource = true;
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(HasSource), nameof(AssignmentHint))] string sourceSummary = "";
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(HasSource), nameof(AssignmentHint), nameof(ShowEmptyState), nameof(ShowWorkArea), nameof(ShowConfirmBanner), nameof(ActiveSummaryText))] string sourceSummary = "";
     [ObservableProperty] string sourceCaption = "", sourceWarnings = "";
     public bool HasSource => SourceSummary.Length > 0;
     public string EditSourceText => EditingSource ? "Назад" : "Изменить";

@@ -141,6 +141,9 @@
   <Style Selector="Border.trow:pointerover">
     <Setter Property="Background" Value="{StaticResource GbHoverBg}" />
   </Style>
+  <Style Selector="Border.trow.best">
+    <Setter Property="Background" Value="{StaticResource GbSuccessSoft}" />
+  </Style>
   <Style Selector="Border.tableFrame">
     <Setter Property="BorderBrush" Value="{StaticResource GbBorder}" />
     <Setter Property="BorderThickness" Value="1" />
@@ -544,7 +547,7 @@
 
   <!-- Navigation in the title bar -->
   <Style Selector="Button.nav">
-    <Setter Property="Height" Value="42" />
+    <Setter Property="Height" Value="36" />
     <Setter Property="Padding" Value="14,0" />
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="BorderThickness" Value="0,0,0,2" />
@@ -572,6 +575,31 @@
     <Setter Property="VerticalAlignment" Value="Center" />
     <Setter Property="Margin" Value="14,0,0,0" />
     <Setter Property="LetterSpacing" Value="0.6" />
+  </Style>
+  <Style Selector="Button.caption">
+    <Setter Property="Width" Value="46" />
+    <Setter Property="Height" Value="36" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="CornerRadius" Value="0" />
+    <Setter Property="Foreground" Value="#DCE4E8" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Button.caption:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#344752" />
+    <Setter Property="Foreground" Value="#FFFFFF" />
+  </Style>
+  <Style Selector="Button.caption.close:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#C42B1C" />
+    <Setter Property="Foreground" Value="#FFFFFF" />
+  </Style>
+  <Style Selector="Border.assumptions">
+    <Setter Property="BorderBrush" Value="{StaticResource GbSectionBg}" />
+    <Setter Property="BorderThickness" Value="0,1,0,0" />
+    <Setter Property="Background" Value="{StaticResource GbHoverBg}" />
+    <Setter Property="Padding" Value="12,8" />
   </Style>
 
   <!-- Verdict strip -->

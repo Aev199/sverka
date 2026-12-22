@@ -38,7 +38,7 @@ public partial class MainViewModel : ObservableObject, INotifyDataErrorInfo
         nameof(IsProfileMode), nameof(TileIndex), nameof(HasRecent), nameof(CoefficientsText), nameof(ShowFactorColumns), nameof(CommonLoadFactor), nameof(CommonSustained), nameof(LimitedWidth), nameof(SeismicUsed), nameof(SpecialUsed),
         nameof(SpecialDesign), nameof(AutoCalc), nameof(PropertiesText), nameof(IsContour), nameof(IsManual), nameof(IsPolygon),
         nameof(ShowRect), nameof(ShowDiameter), nameof(ShowInner), nameof(ShowFlanges), nameof(ShowBoxWall), nameof(ContourText),
-        nameof(ShowSeismic), nameof(CanCheck), nameof(ShowHeight),
+        nameof(ShowSeismic), nameof(CanCheck), nameof(ShowHeight), nameof(InputTabIndex), nameof(ActiveAssumptionsText),
     ];
 
     CancellationTokenSource? cancel;
@@ -109,7 +109,11 @@ public partial class MainViewModel : ObservableObject, INotifyDataErrorInfo
     bool profileMode;
     public bool IsSectionMode => !ProfileMode;
     public bool IsProfileMode => ProfileMode;
-    partial void OnProfileModeChanged(bool value) { if (value) Profile.RefreshForces(); }
+    partial void OnProfileModeChanged(bool value)
+    {
+        if (value) Profile.RefreshForces();
+        else if (HasResult) RefreshInteraction();
+    }
 
     [RelayCommand] void ShowSection() => ProfileMode = false;
     [RelayCommand]
@@ -299,10 +303,31 @@ public partial class MainViewModel : ObservableObject, INotifyDataErrorInfo
     /// <summary>The group of seismic and special settings opens by itself once such a combination appears.</summary>
     [ObservableProperty] bool showSeismic;
     [ObservableProperty] bool shearCheck;
+    partial void OnShearCheckChanged(bool value) { if (!loading) ShearConfirmed = value; }
     [ObservableProperty] string shearPitch = "", stirrupLegs = "", pileShearA = "";
     [ObservableProperty] bool shearConfirmed;
     [ObservableProperty] bool inclinedMoment;
     [ObservableProperty] string anchorageFactor = "", supportDown = "", supportUp = "";
+    [ObservableProperty] int inputTabIndex;
+
+    /// <summary>Compact summary of active element, crack, Q, and factor assumptions shown at the bottom of the inputs pane.</summary>
+    public string ActiveAssumptionsText
+    {
+        get
+        {
+            string second = SecondOrderOptions[Math.Clamp(SecondOrderIndex, 0, SecondOrderOptions.Count - 1)];
+            string cracks = LimitedWidth
+                ? $"Трещины ≤ {CrackLimitLong}/{CrackLimitShort} мм ({CrackMethodOptions[Math.Clamp(CrackMethodIndex, 0, CrackMethodOptions.Count - 1)]})"
+                : "Трещины не допускаются";
+            string q = ShearCheck ? "вкл" : "выкл";
+            string line3 = $"Q: {q} · {CoefficientsText}";
+            if (SeismicUsed) line3 += " · Сейсмика";
+            if (SpecialUsed) line3 += " · Особые";
+            return $"L = {ElementLength} м · {L0Text} · λult = {SlendernessLimit} · {second}\n"
+                 + $"{cracks} · γn = {ReliabilityUls}/{ReliabilitySls}\n"
+                 + line3;
+        }
+    }
 
     // ---- selection ----
     [ObservableProperty] string selectionCountMin = "", selectionCountMax = "", selectionCountStep = "";
@@ -373,10 +398,9 @@ public partial class MainViewModel : ObservableObject, INotifyDataErrorInfo
     public bool CanCheck => !HasInputErrors;
     [ObservableProperty] string selectionSummary = "";
     [ObservableProperty] bool hasSelection;
-    /// <summary>Tabs of the results: 0 — checks by combination, 1 — the N–M diagram, 2 — selection.</summary>
+    /// <summary>Tabs of the results: 0 — checks by combination, 1 — selection.</summary>
     [ObservableProperty] int selectedTab;
-    public const int TabChecks = 0, TabDiagram = 1, TabSelection = 2;
-    partial void OnSelectedTabChanged(int value) { if (value == TabDiagram) RefreshInteraction(); }
+    public const int TabChecks = 0, TabSelection = 1;
 
     // ---- the N–M diagram: the strength of the section and the combinations ----
 
@@ -409,7 +433,7 @@ public partial class MainViewModel : ObservableObject, INotifyDataErrorInfo
 
     async void RefreshInteraction()
     {
-        if (SelectedTab != TabDiagram || TryBuild(out _) is not { } p) return;
+        if (ProfileMode || TryBuild(out _) is not { } p) return;
         bool planeY = InteractionPlaneIndex == 1;
         string key = CurveKey(p, planeY);
         if (key == curveKey && curve is not null) { DrawInteraction(); return; }
@@ -430,7 +454,7 @@ public partial class MainViewModel : ObservableObject, INotifyDataErrorInfo
 
     void DrawInteraction()
     {
-        if (curve is null || SelectedTab != TabDiagram || TryBuild(out _, quiet: true) is not { } p) return;
+        if (curve is null || ProfileMode || TryBuild(out _, quiet: true) is not { } p) return;
         bool planeY = InteractionPlaneIndex == 1;
         if (curveKey != CurveKey(p, planeY)) { RefreshInteraction(); return; }
         using var stream = new MemoryStream(Interaction.Png(curve, Interaction.Loads(p, planeY), SelectedLoad?.Name.Trim(), planeY, 1000, 600, 19));
@@ -456,6 +480,7 @@ public partial class MainViewModel : ObservableObject, INotifyDataErrorInfo
         OnPropertyChanged(nameof(SeismicUsed)); OnPropertyChanged(nameof(SpecialUsed));
         if (SeismicUsed || SpecialUsed) ShowSeismic = true;
         OnPropertyChanged(nameof(CoefficientsText));
+        OnPropertyChanged(nameof(ActiveAssumptionsText));
         FactorsChanged();
         RefreshSketch();
         debounce.Stop();
@@ -537,7 +562,7 @@ public partial class MainViewModel : ObservableObject, INotifyDataErrorInfo
             SpecialNormative = sp.NormativeProperties; SpecialGb = S(sp.ConcreteFactor); SpecialGs = S(sp.LongitudinalFactor);
             SpecialGsw = S(sp.TransverseFactor); SpecialAdditional = S(sp.AdditionalFactor);
             ShearCheck = c.ShearCheck; ShearPitch = S(c.ShearPitchMm); StirrupLegs = S(c.StirrupLegs); PileShearA = S(c.PileShearAMm);
-            ShearConfirmed = c.ShearModelConfirmed; InclinedMoment = c.InclinedMoment;
+            ShearConfirmed = c.ShearCheck || c.ShearModelConfirmed; InclinedMoment = c.InclinedMoment;
             AnchorageFactor = S(c.AnchorageFactor); SupportDown = S(c.SupportDistanceDownM); SupportUp = S(c.SupportDistanceUpM);
             var s = p.Selection;
             SelectionCountMin = S(p.Kind == SectionKind.Pile ? s.PileCountMin : s.WallCountMin); SelectionCountMax = S(p.Kind == SectionKind.Pile ? s.PileCountMax : s.WallCountMax);
@@ -552,6 +577,7 @@ public partial class MainViewModel : ObservableObject, INotifyDataErrorInfo
         }
         finally { loading = false; }
         OnPropertyChanged(nameof(SeismicUsed)); OnPropertyChanged(nameof(SpecialUsed));
+        OnPropertyChanged(nameof(ActiveAssumptionsText));
         ClearResults();
         InputsChanged();
     }
@@ -662,7 +688,7 @@ public partial class MainViewModel : ObservableObject, INotifyDataErrorInfo
         c.CrackLimitLongMm = D(CrackLimitLong, "Предел продолжительного раскрытия");
         c.CrackLimitShortMm = D(CrackLimitShort, "Предел непродолжительного раскрытия");
         c.CrackMethod = CrackMethodIndex == 1 ? CrackMethod.Refined : CrackMethod.Conservative;
-        c.ShearCheck = ShearCheck; c.ShearModelConfirmed = ShearConfirmed; c.InclinedMoment = ShearCheck && InclinedMoment;
+        c.ShearCheck = ShearCheck; c.ShearModelConfirmed = ShearCheck || ShearConfirmed; c.InclinedMoment = ShearCheck && InclinedMoment;
         if (ShearCheck)
         {
             c.ShearPitchMm = D(ShearPitch, "Шаг поперечной арматуры");
@@ -1092,7 +1118,7 @@ public partial class MainViewModel : ObservableObject, INotifyDataErrorInfo
         CombinationRows.Clear();
         foreach (var line in ReportWriter.Combinations(r)) CombinationRows.Add(new CombinationRowViewModel(line));
         CombinationHeaders = ReportWriter.CombinationHeaders(r);
-        if (SelectedTab == TabDiagram) DrawInteraction();
+        RefreshInteraction();
         StatusText = $"Рассчитано {DateTime.Now:HH:mm:ss}";
     }
 

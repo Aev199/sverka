@@ -5,13 +5,16 @@
         xmlns:c="using:SectionApp.Controls"
         x:Class="SectionApp.Views.MainWindow"
         x:DataType="vm:MainViewModel"
-        Title="Sverka — CScore"
+        Title="Sverka"
         Icon="avares://SectionApp/Assets/app.ico"
+        ExtendClientAreaToDecorationsHint="True"
+        ExtendClientAreaChromeHints="NoChrome"
+        ExtendClientAreaTitleBarHeightHint="36"
         Width="1440" Height="900" MinWidth="1000" MinHeight="595"
         WindowStartupLocation="CenterScreen">
   <Window.Resources>
     <DataTemplate x:Key="SectionCheck" x:DataType="vm:CheckRowViewModel">
-      <Grid ColumnDefinitions="*,52,50" Margin="0,3" Background="Transparent" ToolTip.Tip="{Binding Tip}">
+      <Grid ColumnDefinitions="*,52,50" Margin="0,3,14,3" Background="Transparent" ToolTip.Tip="{Binding Tip}">
         <TextBlock Text="{Binding Title}" FontSize="11" Foreground="{StaticResource GbMuted}" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,6,0" />
         <Panel Grid.Column="1" VerticalAlignment="Center">
           <Border Classes="bar" Width="48" HorizontalAlignment="Left" />
@@ -24,19 +27,26 @@
   <Window.KeyBindings>
     <KeyBinding Gesture="F5" Command="{Binding CheckVisibleCommand}" />
   </Window.KeyBindings>
-  <DockPanel>
-    <!-- Title bar: two modes — any section, geotechnical (pile and wall, PLAXIS diagrams) -->
-    <Border DockPanel.Dock="Top" MinHeight="36" Background="{StaticResource GbTitlebarBg}" Padding="16,0,18,0">
+  <DockPanel x:Name="RootDock">
+    <!-- Custom title bar: two modes — any section, geotechnical (pile and wall, PLAXIS diagrams) -->
+    <Border x:Name="TitleBar" DockPanel.Dock="Top" Height="36" Background="{StaticResource GbTitlebarBg}" Padding="14,0,0,0">
       <Grid ColumnDefinitions="Auto,Auto,*,Auto">
-        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Spacing="8" Margin="0,0,18,0">
-          <TextBlock Text="Sverka" Foreground="#F4F7F8" FontSize="15" FontWeight="Bold" />
-          <TextBlock Text="CScore" Foreground="#C3CDD1" FontSize="11" VerticalAlignment="Bottom" Margin="0,0,0,1" />
-        </StackPanel>
+        <TextBlock Text="Sverka" Foreground="#F4F7F8" FontSize="15" FontWeight="Bold" VerticalAlignment="Center" Margin="0,0,18,0" IsHitTestVisible="False" />
         <StackPanel Grid.Column="1" Orientation="Horizontal">
           <Button Classes="nav" Classes.active="{Binding IsSectionMode}" Content="Сечение" Command="{Binding ShowSectionCommand}" />
           <Button Classes="nav" Classes.active="{Binding IsProfileMode}" Content="Эпюры PLAXIS" Command="{Binding ShowProfileCommand}" />
         </StackPanel>
-        <TextBlock Grid.Column="3" Text="СП 63.13330.2018 с Изм. 1" Foreground="#C3CDD1" FontSize="11" VerticalAlignment="Center" />
+        <StackPanel Grid.Column="3" Orientation="Horizontal">
+          <Button x:Name="MinimizeButton" Classes="caption" ToolTip.Tip="Свернуть" AutomationProperties.Name="Свернуть">
+            <Path Data="M0,5 H10" Width="10" Height="10" Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="1.1" HorizontalAlignment="Center" VerticalAlignment="Center" />
+          </Button>
+          <Button x:Name="MaximizeButton" Classes="caption" ToolTip.Tip="Развернуть" AutomationProperties.Name="Развернуть">
+            <Path x:Name="MaximizeIcon" Data="M0,0 H9 V9 H0 Z" Width="10" Height="10" Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="1.1" HorizontalAlignment="Center" VerticalAlignment="Center" />
+          </Button>
+          <Button x:Name="CloseButton" Classes="caption close" ToolTip.Tip="Закрыть" AutomationProperties.Name="Закрыть">
+            <Path Data="M0,0 L10,10 M10,0 L0,10" Width="10" Height="10" Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="1.1" HorizontalAlignment="Center" VerticalAlignment="Center" />
+          </Button>
+        </StackPanel>
       </Grid>
     </Border>
 
@@ -102,37 +112,43 @@
           </Grid.ColumnDefinitions>
           <!-- ===== Inputs ===== -->
           <Border Classes="panel">
-            <ScrollViewer x:Name="InputScroll" Focusable="True" AutomationProperties.Name="Исходные данные" VerticalScrollBarVisibility="Auto">
-              <ScrollViewer.Styles>
-                <!-- A checked disclosure is not a selected engineering option. -->
-                <Style Selector="Border.groupHeader">
-                  <Setter Property="MinHeight" Value="30" />
-                </Style>
-                <Style Selector="c|Field">
-                  <Setter Property="Margin" Value="0,0,0,3" />
-                </Style>
-                <Style Selector="ToggleButton.groupTitle">
-                  <Setter Property="MinHeight" Value="28" />
-                  <Setter Property="Template">
-                    <ControlTemplate>
-                      <Border Name="heading" Background="Transparent" Padding="6,0" CornerRadius="3">
-                        <Grid ColumnDefinitions="16,*">
-                          <Path Name="mark" Data="M3,1 L7,5 L3,9" Stroke="{StaticResource GbMuted}" StrokeThickness="1.4"
-                                VerticalAlignment="Center" HorizontalAlignment="Center" />
-                          <TextBlock Grid.Column="1" Text="{TemplateBinding Content}" VerticalAlignment="Center" TextWrapping="Wrap" Margin="4,0,0,0" />
-                        </Grid>
-                      </Border>
-                    </ControlTemplate>
-                  </Setter>
-                </Style>
-                <Style Selector="ToggleButton.groupTitle:checked /template/ Path#mark">
-                  <Setter Property="RenderTransform" Value="rotate(90deg)" />
-                </Style>
-                <Style Selector="ToggleButton.groupTitle:pointerover /template/ Border#heading, ToggleButton.groupTitle:focus-visible /template/ Border#heading">
-                  <Setter Property="Background" Value="{StaticResource GbAccentSoft}" />
-                </Style>
-              </ScrollViewer.Styles>
-              <StackPanel Margin="0,0,0,8">
+            <DockPanel>
+              <Border DockPanel.Dock="Bottom" Classes="assumptions">
+                <TextBlock Classes="sub" Margin="0" LineHeight="16" Text="{Binding ActiveAssumptionsText}" />
+              </Border>
+              <TabControl x:Name="InputTabs" Classes="inputs" SelectedIndex="{Binding InputTabIndex}">
+                <TabControl.Styles>
+                  <!-- A checked disclosure is not a selected engineering option. -->
+                  <Style Selector="Border.groupHeader">
+                    <Setter Property="MinHeight" Value="30" />
+                  </Style>
+                  <Style Selector="c|Field">
+                    <Setter Property="Margin" Value="0,0,0,3" />
+                  </Style>
+                  <Style Selector="ToggleButton.groupTitle">
+                    <Setter Property="MinHeight" Value="28" />
+                    <Setter Property="Template">
+                      <ControlTemplate>
+                        <Border Name="heading" Background="Transparent" Padding="6,0" CornerRadius="3">
+                          <Grid ColumnDefinitions="16,*">
+                            <Path Name="mark" Data="M3,1 L7,5 L3,9" Stroke="{StaticResource GbMuted}" StrokeThickness="1.4"
+                                  VerticalAlignment="Center" HorizontalAlignment="Center" />
+                            <TextBlock Grid.Column="1" Text="{TemplateBinding Content}" VerticalAlignment="Center" TextWrapping="Wrap" Margin="4,0,0,0" />
+                          </Grid>
+                        </Border>
+                      </ControlTemplate>
+                    </Setter>
+                  </Style>
+                  <Style Selector="ToggleButton.groupTitle:checked /template/ Path#mark">
+                    <Setter Property="RenderTransform" Value="rotate(90deg)" />
+                  </Style>
+                  <Style Selector="ToggleButton.groupTitle:pointerover /template/ Border#heading, ToggleButton.groupTitle:focus-visible /template/ Border#heading">
+                    <Setter Property="Background" Value="{StaticResource GbAccentSoft}" />
+                  </Style>
+                </TabControl.Styles>
+                <TabItem Header="Сечение">
+                  <ScrollViewer x:Name="InputScroll" Focusable="True" AutomationProperties.Name="Исходные данные" VerticalScrollBarVisibility="Auto">
+                    <StackPanel Margin="0,0,0,8">
 
                 <!-- Arbitrary section: outline -->
                 <c:Group Header="СЕЧЕНИЕ">
@@ -241,107 +257,21 @@
                     <c:Field Header="Бетон (тяжёлый)"><ComboBox ItemsSource="{Binding ConcreteClasses}" SelectedItem="{Binding ConcreteClass}" /></c:Field>
                     <c:Field Header="Продольная арматура"><ComboBox ItemsSource="{Binding RebarClasses}" SelectedItem="{Binding RebarClass}" /></c:Field>
                     <c:Field Header="Поперечная арматура"><ComboBox ItemsSource="{Binding RebarClasses}" SelectedItem="{Binding TransverseClass}" /></c:Field>
-                    <c:Group IsExpanded="False" Margin="-14,2,-14,2">
-                      <c:Group.Header>
-                        <TextBlock Text="{Binding CoefficientsText}" FontWeight="Normal" ToolTip.Tip="Коэффициенты условий работы: показаны отличные от 1" />
-                      </c:Group.Header>
-                      <StackPanel>
-                    <Grid ColumnDefinitions="*,6,*,6,*,6,*" RowDefinitions="Auto,Auto" Margin="0,4,0,4">
-                      <TextBlock Classes="sub" Text="γb1" Margin="0,0,0,2" ToolTip.Tip="В кратковременных сочетаниях γb1 = 1" />
-                      <TextBlock Classes="sub" Grid.Column="2" Text="γb2" Margin="0,0,0,2" />
-                      <TextBlock Classes="sub" Grid.Column="4" Text="γb3" Margin="0,0,0,2" ToolTip.Tip="Бетонирование в вертикальном положении: 0,85" />
-                      <TextBlock Classes="sub" Grid.Column="6" Text="γb5" Margin="0,0,0,2" />
-                      <TextBox Grid.Row="1" Classes="cell" Text="{Binding Gb1}" />
-                      <TextBox Grid.Row="1" Grid.Column="2" Classes="cell" Text="{Binding Gb2}" />
-                      <TextBox Grid.Row="1" Grid.Column="4" Classes="cell" Text="{Binding Gb3}" />
-                      <TextBox Grid.Row="1" Grid.Column="6" Classes="cell" Text="{Binding Gb5}" />
-                    </Grid>
-                    <Grid ColumnDefinitions="*,6,*,6,*,6,*" RowDefinitions="Auto,Auto" Margin="0,0,0,6">
-                      <TextBlock Classes="sub" Text="γs" Margin="0,0,0,2" />
-                      <TextBlock Classes="sub" Grid.Column="2" Text="γsw" Margin="0,0,0,2" />
-                      <TextBlock Classes="sub" Grid.Column="4" Text="к Eb" Margin="0,0,0,2" ToolTip.Tip="Коэффициент упрочнения к модулю упругости бетона" />
-                      <TextBox Grid.Row="1" Classes="cell" Text="{Binding GammaS}" />
-                      <TextBox Grid.Row="1" Grid.Column="2" Classes="cell" Text="{Binding GammaSw}" />
-                      <TextBox Grid.Row="1" Grid.Column="4" Classes="cell" Text="{Binding Hardening}" />
-                    </Grid>
-                      </StackPanel>
-                    </c:Group>
                     <CheckBox IsChecked="{Binding RscByTable}" Content="Rsc по табл. 6.14" FontSize="11.5"
                               ToolTip.Tip="A500: Rsc = 435 МПа, в кратковременных сочетаниях 400 МПа. Без галочки Rsc = Rs." />
                   </StackPanel>
                 </c:Group>
 
-                <c:Group x:Name="ElementOptions" Header="ЭЛЕМЕНТ · СХЕМА, ПРОГИБ, γn" IsExpanded="False">
-                  <StackPanel>
-                    <c:Field Header="L, м — длина"><TextBox Text="{Binding ElementLength}" /></c:Field>
-                    <c:Field Header="μx / μy" ValueWidth="130">
-                      <Grid ColumnDefinitions="*,16,*"><TextBox Text="{Binding MuX}" ToolTip.Tip="В плоскости Mx" /><TextBlock Grid.Column="1" Text="/" HorizontalAlignment="Center" VerticalAlignment="Center" /><TextBox Grid.Column="2" Text="{Binding MuY}" ToolTip.Tip="В плоскости My" /></Grid>
-                    </c:Field>
-                    <TextBlock Classes="sub" Text="{Binding L0Text}" TextAlignment="Right" />
-                    <c:Field Header="λult"><TextBox Text="{Binding SlendernessLimit}" /></c:Field>
-                    <c:Field Header="Схема" ValueWidth="200"><ComboBox x:Name="Scheme" ItemsSource="{Binding SchemeOptions}" SelectedIndex="{Binding SchemeIndex}" /></c:Field>
-                    <c:Field Header="ea" ValueWidth="200"><ComboBox ItemsSource="{Binding EccentricityOptions}" SelectedIndex="{Binding EccentricityIndex}" /></c:Field>
-                    <c:Field Header="ea,x / ea,y, мм" ValueWidth="130" IsVisible="{Binding EccentricitySp63}" ToolTip.Tip="0 — по п. 8.1.7 СП 63; заданный — не менее 10 мм">
-                      <Grid ColumnDefinitions="*,16,*"><TextBox Text="{Binding EaX}" /><TextBlock Grid.Column="1" Text="/" HorizontalAlignment="Center" VerticalAlignment="Center" /><TextBox Grid.Column="2" Text="{Binding EaY}" /></Grid>
-                    </c:Field>
-                    <c:Field Header="Прогиб" ValueWidth="200"><ComboBox x:Name="SecondOrder" ItemsSource="{Binding SecondOrderOptions}" SelectedIndex="{Binding SecondOrderIndex}" /></c:Field>
-                    <c:Field Header="γn прочность / трещины" ValueWidth="130">
-                      <Grid ColumnDefinitions="*,16,*"><TextBox Text="{Binding ReliabilityUls}" /><TextBlock Grid.Column="1" Text="/" HorizontalAlignment="Center" VerticalAlignment="Center" /><TextBox Grid.Column="2" Text="{Binding ReliabilitySls}" /></Grid>
-                    </c:Field>
-                  </StackPanel>
-                </c:Group>
-
-                <StackPanel Margin="14,0,14,8" IsVisible="{Binding !#ElementOptions.IsExpanded}">
-                  <TextBlock Classes="sub" Margin="0">
-                    L = <Run Text="{Binding ElementLength}" /> м · <Run Text="{Binding L0Text}" /> · λult = <Run Text="{Binding SlendernessLimit}" />
-                  </TextBlock>
-                  <TextBlock Classes="sub" Margin="0" IsVisible="{Binding EccentricitySp63}">
-                    <Run Text="{Binding #Scheme.SelectedItem}" /> · ea,x/y: <Run Text="{Binding EaX}" /> / <Run Text="{Binding EaY}" /> мм (0 — СП 63)
-                  </TextBlock>
-                  <TextBlock Classes="sub" Margin="0" IsVisible="{Binding !EccentricitySp63}">
-                    <Run Text="{Binding #Scheme.SelectedItem}" /> · ea учтён в моментах
-                  </TextBlock>
-                  <TextBlock Classes="sub" Margin="0">
-                    Прогиб: <Run Text="{Binding #SecondOrder.SelectedItem}" /> · γn = <Run Text="{Binding ReliabilityUls}" /> / <Run Text="{Binding ReliabilitySls}" />
-                  </TextBlock>
-                </StackPanel>
-
-                <c:Group x:Name="CrackOptions" Header="ТРЕЩИНЫ · ТРЕБОВАНИЯ И ПРЕДЕЛЫ" IsExpanded="False">
-                  <StackPanel>
-                    <c:Field Header="Категория" ValueWidth="190"><ComboBox ItemsSource="{Binding CrackCategoryOptions}" SelectedIndex="{Binding CrackCategoryIndex}" /></c:Field>
-                    <StackPanel IsVisible="{Binding LimitedWidth}">
-                      <c:Field Header="Требование" ValueWidth="190"><ComboBox ItemsSource="{Binding CrackRequirementOptions}" SelectedIndex="{Binding CrackRequirementIndex}" /></c:Field>
-                      <c:Field Header="acrc,ult прод. / непрод., мм" ValueWidth="130">
-                        <Grid ColumnDefinitions="*,16,*"><TextBox Text="{Binding CrackLimitLong}" /><TextBlock Grid.Column="1" Text="/" HorizontalAlignment="Center" VerticalAlignment="Center" /><TextBox Grid.Column="2" Text="{Binding CrackLimitShort}" /></Grid>
-                      </c:Field>
-                      <c:Field Header="ψs (п. 8.2.15)" ValueWidth="150" ToolTip.Tip="Консервативный: σs,crc по сечению без трещин, в запас (сверено с АРБАТ). Уточнённый: по сечению с трещиной.">
-                        <ComboBox x:Name="CrackMethod" ItemsSource="{Binding CrackMethodOptions}" SelectedIndex="{Binding CrackMethodIndex}" />
-                      </c:Field>
-                    </StackPanel>
-                  </StackPanel>
-                </c:Group>
-
-                <Panel Margin="14,0,14,8" IsVisible="{Binding !#CrackOptions.IsExpanded}">
-                  <TextBlock Classes="sub" Margin="0" IsVisible="{Binding !LimitedWidth}" Text="Трещины не допускаются" />
-                  <TextBlock Classes="sub" Margin="0" IsVisible="{Binding LimitedWidth}">
-                    Предел (прод. / непрод.): <Run Text="{Binding CrackLimitLong}" /> / <Run Text="{Binding CrackLimitShort}" /> мм<LineBreak />
-                    Метод ψs: <Run Text="{Binding #CrackMethod.SelectedItem}" />
-                  </TextBlock>
-                </Panel>
-
-                <!-- Only the checkbox changes the scope of the checks; a disclosure changes presentation only. -->
-                <Border Classes="groupHeader" Padding="14,0">
+                <!-- Transverse reinforcement inline (no separate panel or constructive confirmation checkbox). -->
+                <StackPanel Margin="14,2,14,8">
                   <CheckBox IsChecked="{Binding ShearCheck}" Content="Проверять поперечную силу Q" FontSize="12" />
-                </Border>
-                <c:Group Header="ПАРАМЕТРЫ ПРОВЕРКИ Q" IsVisible="{Binding ShearCheck}">
-                  <StackPanel>
+                  <StackPanel IsVisible="{Binding ShearCheck}" Margin="0,4,0,0">
                     <c:Field Header="Шаг, мм" ToolTip.Tip="Шаг хомутов или полный шаг витка навивки"><TextBox Text="{Binding ShearPitch}" /></c:Field>
                     <c:Field Header="Ø хомутов, мм" IsVisible="{Binding IsCustom}"><TextBox Text="{Binding CustomStirrup}" /></c:Field>
                     <c:Field Header="Рабочих ветвей" IsVisible="{Binding !IsPile}"><TextBox Text="{Binding StirrupLegs}" /></c:Field>
                     <c:Field Header="a для h0, мм" IsVisible="{Binding IsPile}" ToolTip.Tip="От грани приведённого сечения до центра растянутых стержней: b = 0,885D, h0 = b − a">
                       <TextBox Text="{Binding PileShearA}" />
                     </c:Field>
-                    <CheckBox IsChecked="{Binding ShearConfirmed}" Content="Конструктивные требования выполнены" FontSize="11.5" ToolTip.Tip="Без подтверждения хомуты в расчёте не учитываются" />
                     <CheckBox IsChecked="{Binding InclinedMoment}" Content="Момент в наклонном сечении (8.63)" FontSize="11.5" />
                     <StackPanel IsVisible="{Binding InclinedMoment}">
                       <c:Field Header="k анкеровки"><TextBox Text="{Binding AnchorageFactor}" /></c:Field>
@@ -350,31 +280,101 @@
                       </c:Field>
                     </StackPanel>
                   </StackPanel>
-                </c:Group>
+                </StackPanel>
+                    </StackPanel>
+                  </ScrollViewer>
+                </TabItem>
 
-                <c:Group Header="СЕЙСМИКА И ОСОБЫЕ СОЧЕТАНИЯ" IsExpanded="{Binding ShowSeismic}">
-                  <StackPanel>
-                    <c:Field Header="m_tr нормальные / наклонные" ValueWidth="130" ToolTip.Tip="СП 14.13330, табл. 5.4">
-                      <Grid ColumnDefinitions="*,16,*"><TextBox Text="{Binding SeismicNormal}" /><TextBlock Grid.Column="1" Text="/" HorizontalAlignment="Center" VerticalAlignment="Center" /><TextBox Grid.Column="2" Text="{Binding SeismicInclined}" /></Grid>
-                    </c:Field>
-                    <CheckBox IsChecked="{Binding SeismicCracks}" Content="Трещины при сейсмике (п. 5.18)" FontSize="11.5" />
-                    <c:Field Header="Особые (СП 296): характеристики" ValueWidth="130" Margin="0,6,0,4">
-                      <ComboBox ItemsSource="{Binding SpecialOptions}" SelectedIndex="{Binding SpecialIndex}" />
-                    </c:Field>
-                    <Grid ColumnDefinitions="*,6,*,6,*,6,*" RowDefinitions="Auto,Auto">
-                      <TextBlock Classes="sub" Text="γb" Margin="0,0,0,2" />
-                      <TextBlock Classes="sub" Grid.Column="2" Text="γs" Margin="0,0,0,2" />
-                      <TextBlock Classes="sub" Grid.Column="4" Text="γsw" Margin="0,0,0,2" />
-                      <TextBlock Classes="sub" Grid.Column="6" Text="понижающий" Margin="0,0,0,2" />
-                      <TextBox Grid.Row="1" Classes="cell" Text="{Binding SpecialGb}" />
-                      <TextBox Grid.Row="1" Grid.Column="2" Classes="cell" Text="{Binding SpecialGs}" />
-                      <TextBox Grid.Row="1" Grid.Column="4" Classes="cell" Text="{Binding SpecialGsw}" />
-                      <TextBox Grid.Row="1" Grid.Column="6" Classes="cell" Text="{Binding SpecialAdditional}" />
-                    </Grid>
-                  </StackPanel>
-                </c:Group>
-              </StackPanel>
-            </ScrollViewer>
+                <TabItem Header="Элемент и нормы">
+                  <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel Margin="0,0,0,8">
+                      <c:Group x:Name="ElementOptions" Header="ЭЛЕМЕНТ" IsExpanded="True">
+                        <StackPanel>
+                          <c:Field Header="L, м — длина"><TextBox Text="{Binding ElementLength}" /></c:Field>
+                          <c:Field Header="μx / μy" ValueWidth="130">
+                            <Grid ColumnDefinitions="*,16,*"><TextBox Text="{Binding MuX}" ToolTip.Tip="В плоскости Mx" /><TextBlock Grid.Column="1" Text="/" HorizontalAlignment="Center" VerticalAlignment="Center" /><TextBox Grid.Column="2" Text="{Binding MuY}" ToolTip.Tip="В плоскости My" /></Grid>
+                          </c:Field>
+                          <TextBlock Classes="sub" Text="{Binding L0Text}" TextAlignment="Right" />
+                          <c:Field Header="λult"><TextBox Text="{Binding SlendernessLimit}" /></c:Field>
+                          <c:Field Header="Схема" ValueWidth="200"><ComboBox x:Name="Scheme" ItemsSource="{Binding SchemeOptions}" SelectedIndex="{Binding SchemeIndex}" /></c:Field>
+                          <c:Field Header="ea" ValueWidth="200"><ComboBox ItemsSource="{Binding EccentricityOptions}" SelectedIndex="{Binding EccentricityIndex}" /></c:Field>
+                          <c:Field Header="ea,x / ea,y, мм" ValueWidth="130" IsVisible="{Binding EccentricitySp63}" ToolTip.Tip="0 — по п. 8.1.7 СП 63; заданный — не менее 10 мм">
+                            <Grid ColumnDefinitions="*,16,*"><TextBox Text="{Binding EaX}" /><TextBlock Grid.Column="1" Text="/" HorizontalAlignment="Center" VerticalAlignment="Center" /><TextBox Grid.Column="2" Text="{Binding EaY}" /></Grid>
+                          </c:Field>
+                          <c:Field Header="Прогиб" ValueWidth="200"><ComboBox x:Name="SecondOrder" ItemsSource="{Binding SecondOrderOptions}" SelectedIndex="{Binding SecondOrderIndex}" /></c:Field>
+                          <c:Field Header="γn прочность / трещины" ValueWidth="130">
+                            <Grid ColumnDefinitions="*,16,*"><TextBox Text="{Binding ReliabilityUls}" /><TextBlock Grid.Column="1" Text="/" HorizontalAlignment="Center" VerticalAlignment="Center" /><TextBox Grid.Column="2" Text="{Binding ReliabilitySls}" /></Grid>
+                          </c:Field>
+                        </StackPanel>
+                      </c:Group>
+
+                      <c:Group x:Name="CrackOptions" Header="ТРЕЩИНЫ" IsExpanded="True">
+                        <StackPanel>
+                          <c:Field Header="Категория" ValueWidth="190"><ComboBox ItemsSource="{Binding CrackCategoryOptions}" SelectedIndex="{Binding CrackCategoryIndex}" /></c:Field>
+                          <StackPanel IsVisible="{Binding LimitedWidth}">
+                            <c:Field Header="Требование" ValueWidth="190"><ComboBox ItemsSource="{Binding CrackRequirementOptions}" SelectedIndex="{Binding CrackRequirementIndex}" /></c:Field>
+                            <c:Field Header="acrc,ult прод. / непрод., мм" ValueWidth="130">
+                              <Grid ColumnDefinitions="*,16,*"><TextBox Text="{Binding CrackLimitLong}" /><TextBlock Grid.Column="1" Text="/" HorizontalAlignment="Center" VerticalAlignment="Center" /><TextBox Grid.Column="2" Text="{Binding CrackLimitShort}" /></Grid>
+                            </c:Field>
+                            <c:Field Header="ψs (п. 8.2.15)" ValueWidth="150" ToolTip.Tip="Консервативный: σs,crc по сечению без трещин, в запас (сверено с АРБАТ). Уточнённый: по сечению с трещиной.">
+                              <ComboBox x:Name="CrackMethod" ItemsSource="{Binding CrackMethodOptions}" SelectedIndex="{Binding CrackMethodIndex}" />
+                            </c:Field>
+                          </StackPanel>
+                        </StackPanel>
+                      </c:Group>
+
+                      <c:Group IsExpanded="False">
+                        <c:Group.Header>
+                          <TextBlock Text="{Binding CoefficientsText}" FontWeight="Normal" ToolTip.Tip="Коэффициенты условий работы: показаны отличные от 1" />
+                        </c:Group.Header>
+                        <StackPanel>
+                          <Grid ColumnDefinitions="*,6,*,6,*,6,*" RowDefinitions="Auto,Auto" Margin="0,4,0,4">
+                            <TextBlock Classes="sub" Text="γb1" Margin="0,0,0,2" ToolTip.Tip="В кратковременных сочетаниях γb1 = 1" />
+                            <TextBlock Classes="sub" Grid.Column="2" Text="γb2" Margin="0,0,0,2" />
+                            <TextBlock Classes="sub" Grid.Column="4" Text="γb3" Margin="0,0,0,2" ToolTip.Tip="Бетонирование в вертикальном положении: 0,85" />
+                            <TextBlock Classes="sub" Grid.Column="6" Text="γb5" Margin="0,0,0,2" />
+                            <TextBox Grid.Row="1" Classes="cell" Text="{Binding Gb1}" />
+                            <TextBox Grid.Row="1" Grid.Column="2" Classes="cell" Text="{Binding Gb2}" />
+                            <TextBox Grid.Row="1" Grid.Column="4" Classes="cell" Text="{Binding Gb3}" />
+                            <TextBox Grid.Row="1" Grid.Column="6" Classes="cell" Text="{Binding Gb5}" />
+                          </Grid>
+                          <Grid ColumnDefinitions="*,6,*,6,*,6,*" RowDefinitions="Auto,Auto" Margin="0,0,0,6">
+                            <TextBlock Classes="sub" Text="γs" Margin="0,0,0,2" />
+                            <TextBlock Classes="sub" Grid.Column="2" Text="γsw" Margin="0,0,0,2" />
+                            <TextBlock Classes="sub" Grid.Column="4" Text="к Eb" Margin="0,0,0,2" ToolTip.Tip="Коэффициент упрочнения к модулю упругости бетона" />
+                            <TextBox Grid.Row="1" Classes="cell" Text="{Binding GammaS}" />
+                            <TextBox Grid.Row="1" Grid.Column="2" Classes="cell" Text="{Binding GammaSw}" />
+                            <TextBox Grid.Row="1" Grid.Column="4" Classes="cell" Text="{Binding Hardening}" />
+                          </Grid>
+                        </StackPanel>
+                      </c:Group>
+
+                      <c:Group Header="СЕЙСМИКА И ОСОБЫЕ СОЧЕТАНИЯ" IsExpanded="{Binding ShowSeismic}">
+                        <StackPanel>
+                          <c:Field Header="m_tr нормальные / наклонные" ValueWidth="130" ToolTip.Tip="СП 14.13330, табл. 5.4">
+                            <Grid ColumnDefinitions="*,16,*"><TextBox Text="{Binding SeismicNormal}" /><TextBlock Grid.Column="1" Text="/" HorizontalAlignment="Center" VerticalAlignment="Center" /><TextBox Grid.Column="2" Text="{Binding SeismicInclined}" /></Grid>
+                          </c:Field>
+                          <CheckBox IsChecked="{Binding SeismicCracks}" Content="Трещины при сейсмике (п. 5.18)" FontSize="11.5" />
+                          <c:Field Header="Особые (СП 296): характеристики" ValueWidth="130" Margin="0,6,0,4">
+                            <ComboBox ItemsSource="{Binding SpecialOptions}" SelectedIndex="{Binding SpecialIndex}" />
+                          </c:Field>
+                          <Grid ColumnDefinitions="*,6,*,6,*,6,*" RowDefinitions="Auto,Auto">
+                            <TextBlock Classes="sub" Text="γb" Margin="0,0,0,2" />
+                            <TextBlock Classes="sub" Grid.Column="2" Text="γs" Margin="0,0,0,2" />
+                            <TextBlock Classes="sub" Grid.Column="4" Text="γsw" Margin="0,0,0,2" />
+                            <TextBlock Classes="sub" Grid.Column="6" Text="понижающий" Margin="0,0,0,2" />
+                            <TextBox Grid.Row="1" Classes="cell" Text="{Binding SpecialGb}" />
+                            <TextBox Grid.Row="1" Grid.Column="2" Classes="cell" Text="{Binding SpecialGs}" />
+                            <TextBox Grid.Row="1" Grid.Column="4" Classes="cell" Text="{Binding SpecialGsw}" />
+                            <TextBox Grid.Row="1" Grid.Column="6" Classes="cell" Text="{Binding SpecialAdditional}" />
+                          </Grid>
+                        </StackPanel>
+                      </c:Group>
+                    </StackPanel>
+                  </ScrollViewer>
+                </TabItem>
+              </TabControl>
+            </DockPanel>
           </Border>
 
           <GridSplitter x:Name="InputDivider" Grid.Column="1" Classes="workspace" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" HorizontalAlignment="Stretch" ToolTip.Tip="Ширина исходных данных (стрелки, двойной щелчок — сброс)" />
@@ -489,7 +489,7 @@
                   </StackPanel>
                 </Grid>
                 <TabControl x:Name="SectionResults" Classes="inputs" AutomationProperties.Name="Проверки и результаты" SelectedIndex="{Binding SelectedTab}">
-                <TabItem Header="Проверки по сочетаниям">
+                <TabItem Header="Проверки">
                   <Panel Classes.stale="{Binding ResultIsStale}" Margin="0,6,0,0">
                     <TextBlock Classes="sub" Text="K — коэффициент использования. «—» означает, что проверка не выполнялась." IsVisible="{Binding !HasResult}" />
                     <ScrollViewer VerticalScrollBarVisibility="Auto" IsVisible="{Binding HasResult}">
@@ -535,21 +535,18 @@
                         </StackPanel>
                       </Border>
                       <TextBlock Classes="sub" Text="K — коэффициент использования; «—» — не проверялось; «н/д» — не завершено; «нет» — трещины не образуются." />
-                      <ItemsControl ItemsSource="{Binding SummaryRows}" ItemTemplate="{StaticResource SectionCheck}" IsVisible="{Binding !#SketchPane.IsVisible}" />
+                      <Border Classes="divider" />
+                      <TextBlock Classes="label" Text="Сводка по всем проверкам · K" Margin="0,2,0,0" />
+                      <ItemsControl ItemsSource="{Binding SummaryRows}" ItemTemplate="{StaticResource SectionCheck}" Margin="0,0,-14,0">
+                        <ItemsControl.ItemsPanel>
+                          <ItemsPanelTemplate>
+                            <UniformGrid Columns="2" />
+                          </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                      </ItemsControl>
                     </StackPanel>
                     </ScrollViewer>
                   </Panel>
-                </TabItem>
-                <TabItem Header="Диаграмма N–M">
-                  <DockPanel Margin="0,6,0,0">
-                    <Grid DockPanel.Dock="Top" ColumnDefinitions="Auto,*" Margin="0,0,0,4">
-                      <ComboBox Classes="cell" Width="90" ItemsSource="{Binding InteractionPlanes}" SelectedIndex="{Binding InteractionPlaneIndex}" />
-                      <TextBlock Grid.Column="1" Classes="sub" Margin="10,0,0,0" VerticalAlignment="Center"
-                                 Text="Прочность сечения (без ea и η); точки — расчётные сочетания, оранжевые — с моментом и в другой плоскости. Выбранное — красным." />
-                    </Grid>
-                    <TextBlock DockPanel.Dock="Top" Classes="sub" Text="{Binding InteractionStatus}" IsVisible="{Binding InteractionStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-                    <Image Source="{Binding InteractionImage}" Stretch="Uniform" Classes.stale="{Binding ResultIsStale}" />
-                  </DockPanel>
                 </TabItem>
                 <TabItem Header="Подбор">
                   <ScrollViewer VerticalScrollBarVisibility="Auto">
@@ -564,31 +561,34 @@
                         <TextBox Classes="cell name" Width="170" Text="{Binding SelectionSpacings}" IsEnabled="{Binding IsContour}" />
                       </StackPanel>
                       <StackPanel><TextBlock Classes="sub" Text="Диаметры, мм" Margin="0,0,0,2" /><TextBox Classes="cell name" Width="200" Text="{Binding SelectionDiameters}" /></StackPanel>
+                      <Button Classes="primary small" Content="Подобрать" Command="{Binding SelectCommand}" VerticalAlignment="Bottom"
+                              ToolTip.Tip="Подобрать минимальное армирование в заданном диапазоне" />
                     </WrapPanel>
+                    <TextBlock Classes="sub" IsVisible="{Binding !HasSelection}"
+                               Text="Укажите диапазон стержней и диаметров и нажмите «Подобрать» — программа найдёт минимальное армирование." />
                     <Border Classes="notice info" IsVisible="{Binding HasSelection}">
                       <TextBlock FontSize="11.5" TextWrapping="Wrap" Text="{Binding SelectionSummary}" />
                     </Border>
-                    <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" IsVisible="{Binding HasSelection}">
-                    <Border Classes="tableFrame" MinWidth="610">
+                    <Border Classes="tableFrame" IsVisible="{Binding HasSelection}">
                       <StackPanel>
                         <Border Classes="thead">
-                          <Grid ColumnDefinitions="1.6*,80,2*,64,110,90">
+                          <Grid ColumnDefinitions="1.6*,72,1.9*,56,96,78">
                             <TextBlock Classes="th" Text="Вариант" />
-                            <TextBlock Classes="th" Grid.Column="1" Text="As, мм²" TextAlignment="Right" Margin="0,0,14,0" />
+                            <TextBlock Classes="th" Grid.Column="1" Text="As, мм²" TextAlignment="Right" Margin="0,0,10,0" />
                             <TextBlock Classes="th" Grid.Column="2" Text="Определяющая проверка" />
-                            <TextBlock Classes="th" Grid.Column="3" Text="K" TextAlignment="Right" Margin="0,0,14,0" />
+                            <TextBlock Classes="th" Grid.Column="3" Text="K" TextAlignment="Right" Margin="0,0,10,0" />
                             <TextBlock Classes="th" Grid.Column="4" Text="Результат" />
                           </Grid>
                         </Border>
                         <ItemsControl ItemsSource="{Binding SelectionRows}">
                           <ItemsControl.ItemTemplate>
                             <DataTemplate x:DataType="vm:SelectionRowViewModel">
-                              <Border Classes="trow">
-                                <Grid ColumnDefinitions="1.6*,80,2*,64,110,90">
-                                  <TextBlock Text="{Binding Description}" FontSize="11.5" FontWeight="{Binding IsBest, Converter={x:Static vm:Converters.BoldIf}}" VerticalAlignment="Center" />
-                                  <TextBlock Grid.Column="1" Text="{Binding Area}" FontSize="11.5" TextAlignment="Right" Margin="0,0,14,0" VerticalAlignment="Center" />
+                              <Border Classes="trow" Classes.best="{Binding IsBest}">
+                                <Grid ColumnDefinitions="1.6*,72,1.9*,56,96,78">
+                                  <TextBlock Text="{Binding Description}" FontSize="11.5" FontWeight="{Binding IsBest, Converter={x:Static vm:Converters.BoldIf}}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                                  <TextBlock Grid.Column="1" Text="{Binding Area}" FontSize="11.5" TextAlignment="Right" Margin="0,0,10,0" VerticalAlignment="Center" />
                                   <TextBlock Grid.Column="2" Text="{Binding Governing}" FontSize="11.5" Foreground="{StaticResource GbMuted}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                                  <TextBlock Grid.Column="3" Text="{Binding KText}" FontSize="11.5" TextAlignment="Right" Margin="0,0,14,0" VerticalAlignment="Center" />
+                                  <TextBlock Grid.Column="3" Text="{Binding KText}" FontSize="11.5" TextAlignment="Right" Margin="0,0,10,0" VerticalAlignment="Center" />
                                   <Border Grid.Column="4" Classes="pill" Classes.ok="{Binding IsOk}" Classes.bad="{Binding IsBad}" Classes.warn="{Binding IsWarn}">
                                     <TextBlock Text="{Binding Result}" />
                                   </Border>
@@ -600,7 +600,6 @@
                         </ItemsControl>
                       </StackPanel>
                     </Border>
-                    </ScrollViewer>
                   </StackPanel>
                   </ScrollViewer>
                 </TabItem>
@@ -611,7 +610,7 @@
 
           <GridSplitter x:Name="ResultDivider" Grid.Column="3" Classes="workspace" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" HorizontalAlignment="Stretch" ToolTip.Tip="Ширина результатов (стрелки, двойной щелчок — сброс)" />
 
-          <!-- ===== Sketch and per-check detail ===== -->
+          <!-- ===== Sketch and N–M diagram ===== -->
           <ScrollViewer x:Name="SketchPane" Grid.Column="4" VerticalScrollBarVisibility="Auto">
             <StackPanel Spacing="10">
               <Border Classes="panel">
@@ -620,7 +619,7 @@
                     <TextBlock Classes="panelTitle" Text="{Binding KindTitle}" />
                   </Border>
                   <TextBlock Classes="sub" Text="Предыдущий эскиз. Исправьте исходные данные." IsVisible="{Binding HasInputErrors}" Margin="14,6,14,0" />
-                  <Image Source="{Binding Sketch}" Stretch="Uniform" Height="250" Margin="6,6,6,0" Classes.stale="{Binding HasInputErrors}" />
+                  <Image Source="{Binding Sketch}" Stretch="Uniform" Height="220" Margin="6,6,6,0" Classes.stale="{Binding HasInputErrors}" />
                   <StackPanel Margin="14,4,14,12" Spacing="2" IsVisible="{Binding !HasInputErrors}">
                     <TextBlock Classes="mono" Text="{Binding SteelText}" />
                     <TextBlock Classes="mono" Text="{Binding PropertiesText}" />
@@ -628,10 +627,17 @@
                   </StackPanel>
                 </StackPanel>
               </Border>
-              <Border Classes="panel" IsVisible="{Binding HasResult}" Classes.stale="{Binding ResultIsStale}">
+              <Border Classes="panel">
                 <StackPanel>
-                  <Border Classes="panelHead"><TextBlock Classes="panelTitle" Text="Проверки · K" /></Border>
-                  <ItemsControl ItemsSource="{Binding SummaryRows}" ItemTemplate="{StaticResource SectionCheck}" Margin="14,8" />
+                  <Border Classes="panelHead">
+                    <Grid ColumnDefinitions="*,Auto">
+                      <TextBlock Classes="panelTitle" Text="Диаграмма N–M" />
+                      <ComboBox Grid.Column="1" Classes="cell" Width="84" ItemsSource="{Binding InteractionPlanes}" SelectedIndex="{Binding InteractionPlaneIndex}" VerticalAlignment="Center" />
+                    </Grid>
+                  </Border>
+                  <TextBlock Classes="sub" Margin="12,6,12,0" Text="{Binding InteractionStatus}" IsVisible="{Binding InteractionStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                  <Image Source="{Binding InteractionImage}" Stretch="Uniform" MaxHeight="240" Margin="6,4,6,4" Classes.stale="{Binding ResultIsStale}" />
+                  <TextBlock Classes="sub" Margin="12,0,12,10" Text="Без ea и η; оранжевые — двухосные; красная — выбранное сочетание." />
                 </StackPanel>
               </Border>
             </StackPanel>

@@ -1,7 +1,11 @@
+using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
+using Avalonia.Media;
+using Avalonia.VisualTree;
 using SectionApp.ViewModels;
 
 namespace SectionApp.Views;
@@ -27,6 +31,21 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        MinimizeButton.Click += (_, _) => WindowState = WindowState.Minimized;
+        MaximizeButton.Click += (_, _) => ToggleMaximize();
+        CloseButton.Click += (_, _) => Close();
+        TitleBar.PointerPressed += (_, e) =>
+        {
+            if ((e.Source as Visual)?.FindAncestorOfType<Button>() is not null) return;
+            if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
+            if (e.ClickCount == 2) ToggleMaximize();
+            else BeginMoveDrag(e);
+        };
+        PropertyChanged += (_, e) =>
+        {
+            if (e.Property == WindowStateProperty || e.Property == OffScreenMarginProperty) UpdateWindowChrome();
+        };
+        UpdateWindowChrome();
         var layout = WorkspaceLayoutStore.Default;
         var saved = layout.Read();
         ApplyWorkspace(saved);
@@ -85,6 +104,18 @@ public partial class MainWindow : Window
             else if (e.Key == Key.Delete) { vm.RemoveLoadCommand.Execute(null); e.Handled = true; }
         }, RoutingStrategies.Bubble);
     }
+    void ToggleMaximize() => WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
+
+    void UpdateWindowChrome()
+    {
+        bool maximized = WindowState == WindowState.Maximized;
+        RootDock.Margin = maximized ? OffScreenMargin : new Thickness(0);
+        MaximizeIcon.Data = Geometry.Parse(maximized ? "M2,0 H10 V8 H8 M0,2 H8 V10 H0 Z" : "M0,0 H9 V9 H0 Z");
+        string label = maximized ? "Восстановить" : "Развернуть";
+        ToolTip.SetTip(MaximizeButton, label);
+        AutomationProperties.SetName(MaximizeButton, label);
+    }
+
     void ToggleSketchPane(object? sender, RoutedEventArgs e)
     {
         showCompactSketch = !showCompactSketch;

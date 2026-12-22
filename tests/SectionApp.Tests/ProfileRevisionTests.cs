@@ -67,11 +67,9 @@ public class ProfileRevisionTests
                 Dispatcher.UIThread.RunJobs();
             }
 
-            const string confirm = "Конструктивные требования выполнены";
             Press(ButtonFor(vm.ShowSectionCommand));
             var section = Box("Проверять поперечную силу Q", vm);
             Press(section);
-            Press(Box(confirm, vm));
             Enter("Шаг, мм", "175");
             Enter("Рабочих ветвей", "6");
             Assert.True(vm.ShearCheck && vm.ShearConfirmed);
@@ -84,27 +82,23 @@ public class ProfileRevisionTests
             Assert.True(used.ShearCheck && used.ShearModelConfirmed);
             Assert.Equal(175, used.ShearPitchMm);
             Assert.Equal(6, used.StirrupLegs);
+            p.SettingsTabIndex = 1;
+            Dispatcher.UIThread.RunJobs();
             var profile = Box("Поперечная арматура (Q)", p);
             Assert.True(profile.IsChecked, $"Проверка Q: расчёт {used.ShearCheck}, флажок {profile.IsChecked}");
-            Assert.True(Box(confirm, p).IsChecked);
             Assert.Contains(controls.OfType<TextBlock>(), t => t.IsEffectivelyVisible && t.Text?.Contains("Шаг 175 мм, ветвей 6") == true);
 
-            Press(Box(confirm, p));
-            Assert.False(vm.ShearConfirmed);
-            Assert.True(p.ResultIsStale);
             Press(ButtonFor(vm.ShowSectionCommand));
-            Assert.False(Box(confirm, vm).IsChecked);
             Enter("Шаг, мм", "185");
             Enter("b, мм — ширина (вдоль стены)", "1825");
             Press(ButtonFor(vm.ShowProfileCommand));
             Assert.False(p.Confirmed);
-            Assert.False(Box(confirm, p).IsChecked);
             Assert.Contains(controls.OfType<TextBlock>(), t => t.IsEffectivelyVisible && t.Text?.Contains("Шаг 185 мм, ветвей 6") == true);
             Press(ButtonFor(vm.ShowSectionCommand));
             Press(section);
             Press(ButtonFor(vm.ShowProfileCommand));
             Assert.False(profile.IsChecked);
-            Assert.False(Box(confirm, p).IsEffectivelyVisible);
+            Assert.False(vm.ShearConfirmed);
         }
         finally { w.Close(); }
     }
@@ -145,6 +139,8 @@ public class ProfileRevisionTests
         w.Show();
         try
         {
+            Dispatcher.UIThread.RunJobs();
+            p.SettingsTabIndex = 1;
             Dispatcher.UIThread.RunJobs();
             var selector = w.GetVisualDescendants().OfType<ComboBox>()
                 .Single(c => AutomationProperties.GetName(c) == "Сценарий геометрии");
@@ -294,6 +290,8 @@ public class ProfileRevisionTests
             }
             void Step(string value)
             {
+                p.SettingsTabIndex = 1;
+                Dispatcher.UIThread.RunJobs();
                 var step = w.GetVisualDescendants().OfType<TextBox>().Single(t => AutomationProperties.GetName(t) == "Шаг сечений, м");
                 step.BringIntoView();
                 Assert.True(step.Focus());
@@ -320,6 +318,8 @@ public class ProfileRevisionTests
             var open = DispatchProxy.Create<IStorageProvider, OpenDialog>();
             ((OpenDialog)open).Files = [file];
             p.Storage = () => open;
+            p.SettingsTabIndex = 0;
+            Dispatcher.UIThread.RunJobs();
             Press(p.EditSourceCommand);
             Press(p.OpenExportCommand);
             await p.OpenExportCommand.ExecutionTask!;

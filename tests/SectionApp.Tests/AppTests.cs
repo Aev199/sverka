@@ -351,7 +351,6 @@ public class AppTests
         // A combination picked in the results selects its row; the diagram shows the section strength with the points.
         vm.SelectedCombination = vm.CombinationRows[1];
         Assert.Equal("2", vm.SelectedLoad!.Name);
-        vm.SelectedTab = MainViewModel.TabDiagram;
         await Until(() => vm.ShowInteraction, 60000);
         Snapshot(window, "05b-pile-diagram");
         vm.PileBarCount = "16";

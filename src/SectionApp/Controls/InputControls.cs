@@ -13,17 +13,36 @@ public class Field : HeaderedContentControl
 
     public Field()
     {
-        Loaded += (_, _) =>
-        {
-            if (Header is not string name || string.IsNullOrWhiteSpace(name)) return;
-            var inputs = this.GetVisualDescendants().OfType<Control>()
-                .Where(c => c is TextBox or ComboBox or NumericUpDown)
-                .Where(c => !c.GetVisualAncestors().TakeWhile(p => p != this).Any(p => p is TextBox or ComboBox or NumericUpDown))
-                .ToArray();
-            for (int i = 0; i < inputs.Length; i++)
-                if (string.IsNullOrWhiteSpace(AutomationProperties.GetName(inputs[i])))
-                    AutomationProperties.SetName(inputs[i], inputs.Length == 1 ? name : $"{name} ({i + 1} из {inputs.Length})");
-        };
+        Loaded += (_, _) => ApplyAutomationNames();
+        PropertyChanged += (_, e) => { if (e.Property == IsVisibleProperty && IsVisible) ApplyAutomationNames(); };
+    }
+
+    protected override void OnApplyTemplate(TemplateAppliedEventArgs e)
+    {
+        base.OnApplyTemplate(e);
+        ApplyAutomationNames();
+    }
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if ((change.Property == HeaderProperty || change.Property == ContentProperty)
+            && Header is string name && !string.IsNullOrWhiteSpace(name)
+            && Content is Control input && input is TextBox or ComboBox or NumericUpDown
+            && string.IsNullOrWhiteSpace(AutomationProperties.GetName(input)))
+            AutomationProperties.SetName(input, name);
+    }
+
+    void ApplyAutomationNames()
+    {
+        if (Header is not string name || string.IsNullOrWhiteSpace(name)) return;
+        var inputs = this.GetVisualDescendants().OfType<Control>()
+            .Where(c => c is TextBox or ComboBox or NumericUpDown)
+            .Where(c => !c.GetVisualAncestors().TakeWhile(p => p != this).Any(p => p is TextBox or ComboBox or NumericUpDown))
+            .ToArray();
+        for (int i = 0; i < inputs.Length; i++)
+            if (string.IsNullOrWhiteSpace(AutomationProperties.GetName(inputs[i])))
+                AutomationProperties.SetName(inputs[i], inputs.Length == 1 ? name : $"{name} ({i + 1} из {inputs.Length})");
     }
 
     /// <summary>Width of the value column; the rows of one group align on it.</summary>

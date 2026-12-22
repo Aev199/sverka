@@ -229,7 +229,10 @@ public partial class ProfileViewModel : ObservableObject
         main.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName is nameof(MainViewModel.ShearCheck) or nameof(MainViewModel.ShearConfirmed))
+            {
                 OnPropertyChanged(e);
+                OnPropertyChanged(nameof(ActiveSummaryText));
+            }
             else if (e.PropertyName is nameof(MainViewModel.ShearPitch) or nameof(MainViewModel.StirrupLegs))
                 OnPropertyChanged(nameof(ShearText));
         };
@@ -263,7 +266,7 @@ public partial class ProfileViewModel : ObservableObject
     [ObservableProperty] string password = "";
     public ObservableCollection<PhaseRowViewModel> Phases { get; } = [];
     [ObservableProperty] string sourceText = "Усилия не загружены";
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(ShowPhaseAssignments))] bool hasPhases;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(ShowPhaseAssignments), nameof(ActiveSummaryText))] bool hasPhases;
     public string RightHeader => !IsWall ? "As" : ExcavationIndex switch { 1 => "As котл.", 2 => "As грунт", _ => "As прав." };
     public string LeftHeader => ExcavationIndex switch { 1 => "As грунт", 2 => "As котл.", _ => "As лев." };
 
@@ -275,11 +278,11 @@ public partial class ProfileViewModel : ObservableObject
     [ObservableProperty] string excavationText = "";
     [ObservableProperty] bool alignPileHeads = true;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(IsWall), nameof(Is3D), nameof(ShowPileSpacing), nameof(RightHeader),
-        nameof(ExportText), nameof(HasTyping), nameof(HasNoTyping), nameof(CalculateText))] int scenarioIndex;
+        nameof(ExportText), nameof(HasTyping), nameof(HasNoTyping), nameof(ShowTypingArea), nameof(ShowEmptyState), nameof(ShowWorkArea), nameof(ShowTypeCountInSettings), nameof(ActiveSummaryText), nameof(CalculateText))] int scenarioIndex;
     public ProfileScenario Scenario => (ProfileScenario)ScenarioIndex;
     public bool Is3D => Scenario == ProfileScenario.Piles3D;
     public bool ShowPileSpacing => Scenario == ProfileScenario.RetainingPiles;
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsCheck), nameof(IsTyping), nameof(IsStations), nameof(TableTitle), nameof(ExportText), nameof(HasTyping), nameof(HasNoTyping), nameof(ColorModes), nameof(CalculateText))] int modeIndex;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsCheck), nameof(IsTyping), nameof(IsStations), nameof(TableTitle), nameof(ExportText), nameof(HasTyping), nameof(HasNoTyping), nameof(ShowTypingArea), nameof(ShowEmptyState), nameof(ShowWorkArea), nameof(ShowTypeCountInSettings), nameof(ActiveSummaryText), nameof(ColorModes), nameof(CalculateText))] int modeIndex;
     public bool IsCheck => ModeIndex == 1;
     public bool IsTyping => ModeIndex == 2;
     public bool IsStations => !IsTyping;
@@ -310,6 +313,28 @@ public partial class ProfileViewModel : ObservableObject
     public TypingResult? Typing => typing;
     public bool HasTyping => typing is not null && (IsTyping || IsCheck && Is3D);
     public bool HasNoTyping => !HasTyping;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(ShowTypingArea), nameof(ShowWorkArea), nameof(ShowEmptyState))] bool show3DView;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(HasScene))] string? scenePath;
+    public bool HasScene => !string.IsNullOrEmpty(ScenePath);
+    public bool IsEmbedded3DSupported => Controls.EmbeddedWebView.IsSupported;
+    public bool ShowTypingArea => HasTyping && !Show3DView;
+    public bool ShowEmptyState => !HasSource && !HasTyping && !Show3DView;
+    public bool ShowWorkArea => HasSource && HasNoTyping && !Show3DView;
+    public bool ShowTypeCountInSettings => IsTyping && !HasTyping;
+    public bool ShowConfirmBanner => HasSource && !Confirmed && !HasErrors;
+    [ObservableProperty] int settingsTabIndex;
+    public string ActiveSummaryText
+    {
+        get
+        {
+            string source = HasSource ? SourceSummary : "PLAXIS не подключён";
+            if (HasPhases) source += $" · стадий: {Phases.Count(p => p.Include)}/{Phases.Count}";
+            string scenario = ScenarioOptions[Math.Clamp(ScenarioIndex, 0, ScenarioOptions.Count - 1)];
+            string mode = ModeOptions[Math.Clamp(ModeIndex, 0, ModeOptions.Count - 1)];
+            string q = ShearCheck ? "вкл" : "выкл";
+            return $"{source}\n{scenario} · {mode}\nшаг {StationStep} м · γf = {ServiceDivisor} · kдл = {SustainedShare} · Q: {q}";
+        }
+    }
     [ObservableProperty] bool showSettings = true;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(SelectedType))] int selectedTypeNumber;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(HasPileSelection), nameof(SelectionText))]
@@ -352,7 +377,7 @@ public partial class ProfileViewModel : ObservableObject
     public IReadOnlyList<string> CageOptions { get; } = ["постоянный по длине", "зоны по эпюре"];
     [ObservableProperty] string zeroNText = "";
     public ObservableCollection<PeakCutViewModel> PeakCuts { get; } = [];
-    [ObservableProperty] bool confirmed;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(ShowConfirmBanner))] bool confirmed;
     public bool IsWall => Scenario == ProfileScenario.Wall;
     /// <summary>The Q check of the section module: with it the required Asw/sw is found along the element.</summary>
     public bool ShearCheck
@@ -378,7 +403,7 @@ public partial class ProfileViewModel : ObservableObject
     bool isBusy;
     [ObservableProperty] double progress;
     [ObservableProperty] string status = "";
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(HasErrors))] string errors = "";
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(HasErrors), nameof(ShowConfirmBanner))] string errors = "";
     public bool HasErrors => Errors.Length > 0;
     [ObservableProperty] bool hasResult;
     [ObservableProperty] bool resultIsStale;
@@ -473,6 +498,7 @@ public partial class ProfileViewModel : ObservableObject
     {
         if (loading) return;
         RefreshPhaseWarning();
+        OnPropertyChanged(nameof(ActiveSummaryText));
         if (HasResult) ResultIsStale = true;
         RefreshForces();
     }
@@ -785,6 +811,8 @@ public partial class ProfileViewModel : ObservableObject
         Suggested = PileTyping.Suggested(typing.Curve) ?? 0;
         CurveCount = typing.Types.Count;
         OnPropertyChanged(nameof(Typing)); OnPropertyChanged(nameof(HasTyping)); OnPropertyChanged(nameof(HasNoTyping));
+        OnPropertyChanged(nameof(ShowTypingArea)); OnPropertyChanged(nameof(ShowTypeCountInSettings));
+        OnPropertyChanged(nameof(ShowEmptyState)); OnPropertyChanged(nameof(ShowWorkArea)); OnPropertyChanged(nameof(ActiveSummaryText));
         SelectedTypeNumber = typing.Types.Any(t => t.Number == keep) ? keep : typing.Types.FirstOrDefault()?.Number ?? 0;
         SelectedPiles = SelectedPiles.Where(i => i >= 0 && i < d.Piles.Count).ToList();
         OnPropertyChanged(nameof(SelectedType)); // The number may be unchanged but the row is new.
@@ -1243,6 +1271,8 @@ public partial class ProfileViewModel : ObservableObject
             resultKey = context.Key;
             typing = null; Types.Clear(); PileRows.Clear(); ClearDrafts();
             OnPropertyChanged(nameof(Typing)); OnPropertyChanged(nameof(HasTyping)); OnPropertyChanged(nameof(HasNoTyping));
+            OnPropertyChanged(nameof(ShowTypingArea)); OnPropertyChanged(nameof(ShowTypeCountInSettings));
+            OnPropertyChanged(nameof(ShowEmptyState)); OnPropertyChanged(nameof(ShowWorkArea)); OnPropertyChanged(nameof(ActiveSummaryText));
             ShowResult();
         });
     }
@@ -1313,8 +1343,10 @@ public partial class ProfileViewModel : ObservableObject
         typing = null; demands = null; sceneDemands = null; capacities = null; Types.Clear(); PileRows.Clear(); verified.Clear();
         TargetIndex = -1; TypeTargets = []; SelectedPiles = []; SelectedTypeNumber = 0;
         shownKey = null; SelectedCageZone = null; CageZones.Clear(); ClearDrafts();
-        StationSketch = null; StationText = ""; ShowSettings = true;
+        StationSketch = null; StationText = ""; ShowSettings = true; Show3DView = false; ScenePath = null;
         OnPropertyChanged(nameof(Typing)); OnPropertyChanged(nameof(HasTyping)); OnPropertyChanged(nameof(HasNoTyping));
+        OnPropertyChanged(nameof(ShowTypingArea)); OnPropertyChanged(nameof(ShowTypeCountInSettings));
+        OnPropertyChanged(nameof(ShowEmptyState)); OnPropertyChanged(nameof(ShowWorkArea)); OnPropertyChanged(nameof(ActiveSummaryText));
         OnPropertyChanged(nameof(CalculateText));
 
         RefreshForces();
@@ -1463,12 +1495,25 @@ public partial class ProfileViewModel : ObservableObject
 
     string? lastStep;
 
-    /// <summary>Opens a file in its program (the 3D view in the browser); replaced in tests.</summary>
-    public Func<string, bool> OpenFile { get; set; } = path =>
+    static readonly Func<string, bool> DefaultOpenFile = path =>
     {
         try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path) { UseShellExecute = true }); return true; }
         catch (Exception) { return false; }
     };
+
+    /// <summary>Opens a file in its program (browser fallback for 3D view); replaced in tests.</summary>
+    public Func<string, bool> OpenFile { get; set; } = DefaultOpenFile;
+
+    [RelayCommand] void ConfirmInline() => Confirm();
+
+    [RelayCommand] void Close3D() => Show3DView = false;
+
+    [RelayCommand]
+    void Open3DInBrowser()
+    {
+        if (string.IsNullOrEmpty(ScenePath)) return;
+        Status = OpenFile(ScenePath) ? "3D-вид открыт в браузере" : $"Откройте в браузере: {ScenePath}";
+    }
     (TypingResult Typing, Dictionary<(int Type, int Zone), ZoneCapacity> Caps)? capacities;
     (PlaxisExport Source, string Key, PileDemands Demands)? sceneDemands;
 
@@ -1547,7 +1592,10 @@ public partial class ProfileViewModel : ObservableObject
             string path = Path.Combine(Path.GetTempPath(), $"section-app-3d-{Guid.NewGuid():N}.html");
             await File.WriteAllTextAsync(path, html, token);
             LastScene = path;
-            Status = OpenFile(path) ? "3D-вид открыт в браузере" : $"Откройте в браузере: {path}";
+            ScenePath = path;
+            Show3DView = true;
+            if (!ReferenceEquals(OpenFile, DefaultOpenFile)) OpenFile(path);
+            Status = IsEmbedded3DSupported ? "3D-вид открыт" : "3D-вид готов (встроенный WebView2 доступен на Windows)";
         });
     }
 

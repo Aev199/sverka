@@ -54,7 +54,7 @@ public class ProfileSourceTests
             }
             Dispatcher.UIThread.RunJobs();
             Click(Button("Эпюры PLAXIS"));
-            Center(Button("Открыть JSON…"));
+            Center(Button("Открыть…"));
             Assert.Same(p.LoadInputPhasesCommand, Button("Получить список фаз").Command);
             p.AdoptImportCatalog(Catalog(), fromInput: true);
             Dispatcher.UIThread.RunJobs();

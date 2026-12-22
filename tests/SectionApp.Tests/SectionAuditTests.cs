@@ -245,12 +245,25 @@ public class SectionAuditTests
         try
         {
             Dispatcher.UIThread.RunJobs();
+            Assert.False(vm.ShearCheck);
+            Assert.False(vm.AutoCalc);
+            var pitchField = w.GetVisualDescendants().OfType<Field>().First(f => Equals(f.Header, "Шаг, мм"));
+            Assert.False(pitchField.IsEffectivelyVisible);
+            vm.ShearCheck = true;
+            vm.AutoCalc = true;
+            string pitch = vm.ShearPitch;
+            w.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(vm.ShearConfirmed);
+            var pitchBox = w.GetVisualDescendants().OfType<TextBox>().First(t => AutomationProperties.GetName(t) == "Шаг, мм");
+            Assert.True(pitchBox.IsEffectivelyVisible);
+
+            vm.InputTabIndex = 1;
+            Dispatcher.UIThread.RunJobs();
             var element = w.FindControl<Group>("ElementOptions")!;
             var cracks = w.FindControl<Group>("CrackOptions")!;
-            Assert.False(element.IsExpanded);
-            Assert.False(cracks.IsExpanded);
-            var shear = w.GetVisualDescendants().OfType<Group>().Single(g => Equals(g.Header, "ПАРАМЕТРЫ ПРОВЕРКИ Q"));
-            Assert.False(shear.IsEffectivelyVisible);
+            Assert.True(element.IsExpanded);
+            Assert.True(cracks.IsExpanded);
             void Toggle(Group group)
             {
                 var title = group.GetVisualDescendants().OfType<ToggleButton>().First(t => Equals(t.Content, group.Header));
@@ -264,16 +277,6 @@ public class SectionAuditTests
 
             Toggle(element);
             Toggle(cracks);
-            Assert.False(vm.ShearCheck);
-            Assert.False(vm.AutoCalc);
-            vm.ShearCheck = vm.ShearConfirmed = true;
-            vm.AutoCalc = true;
-            string pitch = vm.ShearPitch;
-            Dispatcher.UIThread.RunJobs();
-            Toggle(shear);
-            Assert.True(vm.ShearCheck);
-            Assert.True(vm.AutoCalc);
-            Toggle(shear);
             Assert.True(vm.ShearCheck);
             Assert.True(vm.AutoCalc);
             Assert.True(vm.ShearConfirmed);
